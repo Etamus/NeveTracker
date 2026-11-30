@@ -53,6 +53,32 @@ SEARCH_LABELS = {
 }
 
 
+def valid_product_url(url, store_key):
+    try:
+        parsed = urlparse(str(url or ""))
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"}:
+        return False
+    path = parsed.path.strip("/").lower()
+    if not path and not (store_key == "refrigeracao_mota" and
+                         any(value.isdigit() for value in parse_qs(parsed.query).get("p", []))):
+        return False
+    if path in {"s", "search", "buscar", "busca", "loja/busca.php", "catalogsearch/result"}:
+        return False
+    if store_key == "electrolux" and "ft" in parse_qs(parsed.query).get("map", []):
+        return False
+    if store_key == "magalu" and host in {"magazinevoce.com.br", "www.magazinevoce.com.br"}:
+        return parsed.scheme == "https" and not re.search(r"/busca(?:/|$)", parsed.path, re.I)
+    if store_key == "mercado_livre" and host == "lista.mercadolivre.com.br":
+        return False
+    if store_key == "magalu" and parsed.path.startswith("/busca/"):
+        return False
+    expected = STORE_HOSTS.get(store_key)
+    return bool(expected and (host == expected or host.endswith("." + expected)))
+
+
 def search_url(store, term):
     if store == "amazon":
         return f"https://www.amazon.com.br/s?k={quote_plus(term)}&s=price-asc-rank"

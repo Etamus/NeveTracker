@@ -10,7 +10,7 @@ import OrbitingSpheres from "./OrbitingSpheres";
 const PAGE_SIZE = 25;
 const BULK_PAGE_SIZE = 100;
 const LOAD_ERROR = "Não foi possível carregar os SKUs do banco.";
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const dateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "Etc/GMT+3", dateStyle: "short", timeStyle: "short" });
 
 function formatUpdatedAt(value?: string | null) {
   if (!value) return "Nunca";

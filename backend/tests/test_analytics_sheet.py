@@ -15,6 +15,16 @@ from routes.products import product_router
 
 
 class AnalyticsSheetTests(unittest.TestCase):
+    def test_navbar_selection_preserves_models_with_spaces_and_can_be_cleared(self):
+        sku = 'MAGISTER 4B INOX PTO'
+        self.db.add(KnownSku(sku=sku, description=sku))
+        self.db.commit()
+        url = '/products/analytics/sheet/summary'
+        for selection, expected in [(sku, {sku}), (sku + ',W10531315', {sku, 'W10531315'})]:
+            result = self.client.get(url, params={'skus': selection}).json()
+            self.assertEqual({row['sku'] for row in result['items']}, expected)
+        self.assertGreater(self.client.get(url).json()['total'], 1)
+
     def test_period_uses_inclusive_brazilian_dates_in_both_views_and_export(self):
         first=self.db.query(PriceHistory).filter_by(store='Seller A',source='Amazon Brasil').one()
         second=self.db.query(PriceHistory).filter_by(store='Seller B').one()
@@ -110,8 +120,8 @@ class AnalyticsSheetTests(unittest.TestCase):
         workbook = load_workbook(BytesIO(exported.content), read_only=True)
         rows = list(workbook["Analytics"].values)
         self.assertEqual(rows[1][0], "W11677210")
-        self.assertIsNone(rows[1][10])
-        self.assertIsNone(rows[1][12])
+        self.assertEqual(rows[1][10], 'Não informado')
+        self.assertEqual(rows[1][12], 'Não informado')
         workbook.close()
     def setUp(self):
         self.engine = create_engine(

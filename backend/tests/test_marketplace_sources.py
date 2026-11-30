@@ -194,4 +194,4 @@ class BingShoppingTests(unittest.TestCase):
         fetch_results.return_value = []
 
         self.assertEqual(search_bing_shopping("W10531315"), [])
-        fetch_results.assert_called_once_with("W10531315")
+        fetch_results.assert_called_once_with("W10531315", None)

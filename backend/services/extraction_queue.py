@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from sqlalchemy.orm import object_session, Session
 from sqlalchemy import text, or_
@@ -127,7 +128,7 @@ def serialize_job(job, include_items=False, *, include_metrics=True):
         if requested_stores:keys.intersection_update(requested_stores)
         stage_total = (job.total_skus or 0) * len(keys)
         session = object_session(job)
-        if session is not None and job.created_at:
+        if session is not None and job.created_at and (include_metrics or job.status in ACTIVE_STATUSES):
             pairs = set(session.query(ScrapeCursor.sku, ScrapeCursor.store).join(
                 ExtractionJobItem, ExtractionJobItem.sku == ScrapeCursor.sku,
             ).filter(ExtractionJobItem.job_id == job.id, ScrapeCursor.store.in_(keys),
@@ -332,6 +333,11 @@ def enqueue_extraction_job(
         if existing:
             return serialize_job(existing)
 
+        from models.product import CrawlerControl
+        control = db.get(CrawlerControl, 1) if mode == 'precise' else None
+        priorities = json.loads(control.priority_json or '{}') if control else {}
+        priority_skus = {sku.strip().upper() for sku in priorities.get('priority_skus', []) if sku.strip()}
+        priority_stores = set(priorities.get('priority_stores', []))
         job = ExtractionJob(
             id=str(uuid.uuid4()),
             owner_user_id=owner_user_id,
@@ -357,6 +363,15 @@ def enqueue_extraction_job(
             ExtractionJobItem(sku=sku, position=index, store_phase='general' if DEFER_MARKETPLACES else 'legacy')
             for index, sku in enumerate(normalized_skus)
         ]
+        if priority_skus or priority_stores:
+            selected = _requested_stores(job)
+            for position, item in enumerate(sorted(job.items, key=lambda row: row.sku not in priority_skus)):
+                item.position = position
+                precise_stores = selected if item.sku in priority_skus else [store for store in selected if store in priority_stores]
+                other_stores = [store for store in selected if store not in precise_stores]
+                item.store_phase = 'priority' if precise_stores else 'overflow'
+                item.plan_json = json.dumps({'mode': 'precise' if precise_stores else 'quick',
+                    'stores': precise_stores or other_stores, 'next_stores': other_stores if precise_stores else []})
         db.add(job)
         if register_materials:
             for offset in range(0, len(normalized_skus), 400):
@@ -381,6 +396,49 @@ def get_extraction_job(job_id, include_items=False, *, include_metrics=True):
         return serialize_job(job, include_items=include_items, include_metrics=include_metrics) if job else None
     finally:
         db.close()
+
+
+def append_navbar_lookup(query, sku, ceps, actor_id):
+    ids = append_navbar_lookups([(query, sku, ceps)], actor_id)
+    return ids[0] if ids else None
+
+
+def append_navbar_lookups(requests, actor_id):
+    """An active job owns the slot; a lookup owns only its item configuration."""
+    with SessionLocal() as db:
+        _begin_queue_write(db)
+        job = db.query(ExtractionJob).filter(ExtractionJob.status.in_(ACTIVE_STATUSES),
+            ExtractionJob.cancel_requested.is_(False)).order_by(ExtractionJob.priority, ExtractionJob.created_at).with_for_update().first()
+        if not job and len(requests) <= 1:
+            return []
+        if not job:
+            job_id = str(uuid.uuid4())
+            job = ExtractionJob(id=job_id, owner_user_id=actor_id, kind='navbar', status='queued',
+                                request_key=job_id, mode='quick', total_skus=0, batch_size=BATCH_SIZE)
+            db.add(job)
+            db.flush()
+        existing = {plan: item_id for plan, item_id in db.query(ExtractionJobItem.plan_json, ExtractionJobItem.id)
+                    .filter_by(job_id=job.id, store_phase='navbar').filter(ExtractionJobItem.status.in_(('queued', 'running')))}
+        items = []
+        for query, sku, ceps in requests:
+            plan = json.dumps({'mode': 'quick', 'stores': [], 'sellers': {}, 'postal_codes': ceps,
+                               'navbar_search': {'query': query, 'sku': sku, 'actor_id': actor_id}}, ensure_ascii=False)
+            if plan in existing:
+                items.append(existing[plan])
+                continue
+            if job.total_skus >= MAX_JOB_SKUS:
+                raise HTTPException(409, 'A fila atingiu a capacidade. Tente novamente quando houver espaço.')
+            item = ExtractionJobItem(job=job, sku=sku or query, position=job.total_skus, store_phase='navbar', plan_json=plan)
+            job.total_skus += 1
+            db.add(item)
+            items.append(item)
+        if job.status == 'waiting_access':
+            job.status = 'queued'
+        db.flush()
+        item_ids = [item if isinstance(item, int) else item.id for item in items]
+        db.commit()
+    _wake_event.set()
+    return item_ids
 
 
 def get_active_extraction_job():
@@ -416,15 +474,9 @@ def cancel_extraction_job(job_id, owner_user_id=None, *, can_cancel_any=False):
             _begin_queue_write(db)
             job = db.query(ExtractionJob).filter(ExtractionJob.id == job_id).with_for_update().first()
             if not job or job.status in TERMINAL_STATUSES:
-                return serialize_job(job) if job else None
+                return serialize_job(job, include_metrics=False) if job else None
             job.cancel_requested = True
-            now = datetime.utcnow()
-            running = db.query(ExtractionJobItem.id).filter_by(job_id=job_id, status="running").first()
-            if running:
-                job.message = "Cancelando tarefas em andamento."
-                job.updated_at = now
-            else:
-                _finalize_cancelled_job(db, job, now)
+            _finalize_cancelled_job(db, job, datetime.utcnow())
             db.commit()
             with _batch_events_lock:
                 event = _batch_events.get(job_id)
@@ -432,7 +484,7 @@ def cancel_extraction_job(job_id, owner_user_id=None, *, can_cancel_any=False):
                     event.set()
             _wake_event.set()
             db.refresh(job)
-        return serialize_job(job)
+        return serialize_job(job, include_metrics=False)
     finally:
         db.close()
 
@@ -562,7 +614,10 @@ def _mark_item_running(job_id, item_id):
         item = db.query(ExtractionJobItem).filter(ExtractionJobItem.id == item_id).one()
         if job.cancel_requested or job.status=='paused' or item.status != 'queued':
             return None
+        plan = json.loads(item.plan_json or '{}')
         stores = json.loads(item.resume_stores_json or job.stores_json or '[]')
+        if 'stores' in plan and not item.resume_stores_json:
+            stores = plan['stores']
         deferred = []
         if item.store_phase == 'general':
             requested = _requested_stores(job)
@@ -605,14 +660,15 @@ def _mark_item_running(job_id, item_id):
             "sku": item.sku,
             "kind": job.kind,
             "scope": job.scope,
-            "mode": job.mode,
+            "mode": plan.get('mode', job.mode),
             "api_with_scraping": job.api_with_scraping,
             "force_refresh": job.force_refresh,
             "refresh_if_stale": job.refresh_if_stale,
             "postal_code": job.postal_code,
-            "postal_codes": json.loads(job.postal_codes_json or '[]'),
+            "postal_codes": plan.get('postal_codes', json.loads(job.postal_codes_json or '[]')),
             "stores": stores,
-            "sellers": json.loads(job.sellers_json or '{}'),
+            "sellers": plan.get('sellers', json.loads(job.sellers_json or '{}')),
+            "navbar_search": plan.get('navbar_search'),
             "store_phase": item.store_phase,
             "deferred_stores": deferred,
             "remaining_waiting_stores":json.loads(item.waiting_stores_json or '[]'),
@@ -629,6 +685,8 @@ def _finish_item(job_id, item_id, result):
         _begin_queue_write(db)
         job = db.query(ExtractionJob).filter(ExtractionJob.id == job_id).with_for_update().one()
         item = db.query(ExtractionJobItem).filter(ExtractionJobItem.id == item_id).one()
+        if job.cancel_requested or item.status != 'running':
+            return None
         result_status = result.get("status") or "error"
         phase_done = item.store_phase == 'general' and result_status not in {'partial', 'error', 'waiting_access'}
         deferred = [store for store in _requested_stores(job) if store in LAST_STORES] if phase_done else []
@@ -644,8 +702,15 @@ def _finish_item(job_id, item_id, result):
             # remaining store is suspended. Preserve its cursors and wait.
             if resumed and resumed <= remaining and all(suspension(store) for store in resumed):
                 result_status = 'waiting_access'
-        transitioning = bool(deferred and result_status not in {'partial', 'error', 'waiting_access'})
-        if transitioning:
+        plan = json.loads(item.plan_json or '{}')
+        remainder = plan.get('next_stores') if result_status not in {'partial', 'waiting_access'} else None
+        transitioning = bool(remainder or deferred and result_status not in {'partial', 'error', 'waiting_access'})
+        if remainder:
+            item.plan_json = json.dumps({'mode': 'quick', 'stores': remainder})
+            item.store_phase = 'overflow'
+            item.resume_stores_json = None
+            item.status = 'queued'
+        elif transitioning:
             item.store_phase = 'marketplaces'
             item.resume_stores_json = json.dumps(deferred)
             item.status = 'queued'
@@ -722,15 +787,27 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
                               ExtractionJobItem.store_phase, ExtractionJobItem.position, ExtractionJobItem.started_at)
         candidates = candidates.filter_by(job_id=job_id, status='queued')
         if phase is None:
+            priority_pending = db.query(ExtractionJobItem.id).filter_by(job_id=job_id, store_phase='priority', status='queued').first()
             # Standard mode keeps the global barrier between the two phases.
             general_pending = db.query(ExtractionJobItem.id).filter_by(job_id=job_id, store_phase='general').filter(
                 ExtractionJobItem.status.in_(['queued','running'])).first() is not None
-            if general_pending:
+            if priority_pending:
+                phase = 'priority'
+            elif general_pending:
                 phase = 'general'
         if phase is not None:
-            candidates = candidates.filter_by(store_phase=phase)
+            phase_filter = ExtractionJobItem.store_phase == phase
+            if phase in {'general', 'marketplaces'}:
+                phase_filter = or_(phase_filter, ExtractionJobItem.store_phase == 'navbar')
+            candidates = candidates.filter(phase_filter)
         rows = candidates.order_by(ExtractionJobItem.attempts.asc(), ExtractionJobItem.position.asc()).all()
         rows = [row for row in rows if row.id not in exclude]
+        if precise and any(row.store_phase == 'navbar' for row in rows):
+            running_lookup = db.query(ExtractionJobItem.id).filter_by(job_id=job_id, store_phase='navbar', status='running').first()
+            lookup = next((row for row in rows if row.store_phase == 'navbar'), None)
+            rows = [row for row in rows if row.store_phase != 'navbar']
+            if not running_lookup and lookup is not None:
+                rows.append(lookup)
         if precise and any(row.attempts for row in rows):
             from services.store_registry import TARGET_STORES
             from services.precise_extraction import _source_due
@@ -961,6 +1038,7 @@ def _run_item(job_id, item_id):
             check_cancelled()
             try:
                 result = _processor(options["sku"], options)
+                check_cancelled()
             except Exception as exc:
                 result = {
                     "status": "error",
@@ -977,7 +1055,18 @@ def _run_item(job_id, item_id):
     return _finish_item(job_id, item_id, result or {"status": "error", "message": "Falha desconhecida."})
 
 
-def _process_progressive_batch(job_id, process_slice, workers, *, serialize_marketplaces):
+@contextmanager
+def _batch_pool(workers, event):
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='sku-io')
+    try:
+        yield pool
+    finally:
+        # A socket already waiting on its peer may outlive the queue item.
+        # Its worker retains the job's cancellation token until it unwinds.
+        pool.shutdown(wait=not event.is_set(), cancel_futures=event.is_set())
+
+
+def _process_progressive_batch(job_id, process_slice, workers, *, serialize_marketplaces, event):
     """Schedule both phases while keeping browser-backed SKUs from competing."""
     handled = {'general': set(), 'marketplaces': set()}
     active = {}
@@ -994,8 +1083,8 @@ def _process_progressive_batch(job_id, process_slice, workers, *, serialize_mark
             handled[phase].add(item_id)
         return len(scheduled)
 
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='precise-io') as pool:
-        while True:
+    with _batch_pool(workers, event) as pool:
+        while not event.is_set():
             if time.monotonic() < deadline:
                 with SessionLocal() as db:
                     capacity = max(0, min(workers, _sku_workers(db, True)) - len(active))
@@ -1013,7 +1102,7 @@ def _process_progressive_batch(job_id, process_slice, workers, *, serialize_mark
                     submit(pool, general, 'general', capacity)
             if not active:
                 break
-            completed, _ = wait(active, return_when=FIRST_COMPLETED)
+            completed, _ = wait(active, timeout=.2, return_when=FIRST_COMPLETED)
             for future in completed:
                 active.pop(future)
                 future.result()
@@ -1061,7 +1150,8 @@ def _process_job_batch_with_cancellation(job_id, event):
         allow_early = False
         serialize_marketplaces = False
         refill_phase = None
-        if precise and DEFER_MARKETPLACES and workers > 1:
+        planned = control_db.query(ExtractionJobItem.id).filter_by(job_id=job_id).filter(ExtractionJobItem.store_phase.in_(('priority', 'overflow'))).first()
+        if precise and DEFER_MARKETPLACES and workers > 1 and not planned:
             job = control_db.get(ExtractionJob, job_id)
             stores = set(_requested_stores(job))
             mixed = bool(stores & LAST_STORES and stores - LAST_STORES)
@@ -1077,21 +1167,27 @@ def _process_job_batch_with_cancellation(job_id, event):
                     workers = 1
     if allow_early:
         _process_progressive_batch(job_id, process_slice, workers,
-                                   serialize_marketplaces=serialize_marketplaces)
+                                   serialize_marketplaces=serialize_marketplaces, event=event)
     elif workers == 1:
-        for index, item_id in enumerate(item_ids):
-            process_slice(item_id)
-            if event.is_set():
-                break
-            if not precise and index + 1 < len(item_ids) and event.wait(SKU_PAUSE_SECONDS):
-                break
+        with _batch_pool(1, event) as pool:
+            for index, item_id in enumerate(item_ids):
+                if event.is_set():
+                    break
+                future = pool.submit(process_slice, item_id)
+                while not future.done() and not event.is_set():
+                    wait([future], timeout=.2)
+                if event.is_set():
+                    break
+                future.result()
+                if not precise and index + 1 < len(item_ids) and event.wait(SKU_PAUSE_SECONDS):
+                    break
     else:
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='sku-io') as pool:
+        with _batch_pool(workers, event) as pool:
             futures = {pool.submit(process_slice, item_id): item_id for item_id in item_ids}
             handled = set(item_ids)
             deadline = time.monotonic() + PRECISE_SKU_SLICE_SECONDS
-            while futures:
-                completed, _ = wait(futures, timeout=1, return_when=FIRST_COMPLETED)
+            while futures and not event.is_set():
+                completed, _ = wait(futures, timeout=.2, return_when=FIRST_COMPLETED)
                 for future in completed:
                     futures.pop(future)
                     future.result()

@@ -72,6 +72,10 @@ export interface ComparisonRow {
 }
 
 export interface SearchResponse {
+  lookup_id?: number | null;
+  lookup_ids?: number[];
+  ready?: boolean;
+  message?: string;
   message?: string;
   results?: Product[];
   stores?: StoreSearchResult[];
@@ -183,6 +187,8 @@ export interface ExtractionJob {
 }
 
 export interface CrawlerControlSettings {
+  priority_skus: string[];
+  priority_stores: string[];
   api_with_scraping: boolean;
   default_mode: "quick" | "precise";
   external_discovery_fallback: boolean;

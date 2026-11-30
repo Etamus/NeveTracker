@@ -1,5 +1,5 @@
+import { scrollbarInset } from "./scrollbarInset";
 import { useFilterExpansion } from "../src/useFilterExpansion";
-import SkuPickerDialog from "./SkuPickerDialog";
 import DatePeriodSelect from "./DatePeriodSelect";
 import { formatDeliveryRange } from "../src/deliveryRange";
 import OrbitingSpheres from "./OrbitingSpheres";
@@ -7,7 +7,7 @@ import { LOCAL_DATA_CHANGED } from "../src/localData";
 import { apiAuthHeaders } from "../src/apiAuth";
 import { downloadExcel } from "../src/download";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Check, ChevronDown, ExternalLink, FileSpreadsheet, Funnel, RefreshCw, SquareCheckBig, Store, X } from "lucide-react";
+import { Box, Check, ChevronDown, ExternalLink, FileSpreadsheet, Funnel, RefreshCw, Search, Store, Truck, X } from "lucide-react";
 import type { Product } from "../models/product.model";
 import { getApiBaseUrl } from "./HeroSection/viewModel";
 import PaginationFooter from "./PaginationFooter";
@@ -17,6 +17,7 @@ import { offerIsAvailable } from "../src/offerAvailability";
 import { useCurrencyFormatter } from "../src/useCurrencyFormatter";
 import { useAnchoredPopover } from "./useAnchoredPopover";
 
+type LeadRow = { uf: string; state: string; source: string; postal_code: string; days_type: string; count: number; minimum: number; average: number; maximum: number };
 type SheetResponse = { items: Product[]; total: number; page: number; page_size: number };
 type SummaryItem = {
   highest_price?: number | null;
@@ -36,8 +37,9 @@ const PAGE_SIZE = 50;
 const databaseViews = [
   { key: "summary", label: "Resumo por SKU", icon: Box },
   { key: "offers", label: "Resumo por Lojista", icon: Store },
+  { key: "lead", label: "Prazos por estado", icon: Truck },
 ] as const;
-const updateFormatter = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const updateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "Etc/GMT+3", dateStyle: "short", timeStyle: "short" });
 
 function formatUpdate(value?: string | null) {
   if (!value) return "Não informado";
@@ -45,11 +47,14 @@ function formatUpdate(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "Não informado" : updateFormatter.format(date);
 }
 
-export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOnEmpty?: boolean }) {
-  const [view, setView] = useState<"summary" | "offers">("summary");
+export default function AnalyticsSpreadsheet({ navbarSearch, navbarLoading, postalCodes }: {
+  navbarSearch: { text: string; skus: string[] }; navbarLoading: boolean; postalCodes?: string[];
+}) {
+  const [view, setView] = useState<"summary" | "offers" | "lead">("summary");
+  const [leadRows, setLeadRows] = useState<LeadRow[]>([]);
   const [skus, setSkus] = useState("");
   const [appliedSkus, setAppliedSkus] = useState("");
-  useEffect(() => { if (clearOnEmpty) { setSkus(""); setAppliedSkus(""); setPage(1); } }, [clearOnEmpty]);
+  useEffect(() => { setPage(1); }, [navbarSearch]);
   const [sources, setSources] = useState<string[]>([]);
   const [sellers, setSellers] = useState<string[]>([]);
   const [options, setOptions] = useState<SheetOptions>({ sources: [], sellers: [] });
@@ -70,7 +75,6 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [dateOrder, setDateOrder] = useState<"asc" | "desc">("desc");
-  const [skuSelectorOpen, setSkuSelectorOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const filterMenu = useRef<HTMLDivElement>(null);
@@ -78,7 +82,7 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
   const lastPageTotal = useRef({ scope: "", total: 0 });
   const currency = useCurrencyFormatter();
   const invalidPeriod = !!(dateFrom && dateTo && dateFrom > dateTo);
-  const filterCount = sources.length + sellers.length + fulfillment.length + Number(!!(dateFrom || dateTo)) + Number(dateOrder === "asc");
+  const filterCount = sources.length + sellers.length + fulfillment.length + Number(dateOrder === "asc");
 
   useEffect(()=>{const update=()=>setRevision(value=>value+1);window.addEventListener(LOCAL_DATA_CHANGED,update);return()=>window.removeEventListener(LOCAL_DATA_CHANGED,update);},[]);
 
@@ -124,13 +128,19 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
     return () => controller.abort();
   }, [filterOpen, sources, revision]);
 
+  const localCodes = useMemo(() => {
+    const words = appliedSkus.trim().toUpperCase().split(/[,;\s]+/);
+    return words.length > 1 && words.every(word => /\d/.test(word)) ? words : [];
+  }, [appliedSkus]);
+  const selectedCodes = useMemo(() => navbarSearch.skus.length && localCodes.length
+    ? navbarSearch.skus.filter(sku => localCodes.includes(sku))
+    : navbarSearch.skus.length ? navbarSearch.skus : localCodes, [navbarSearch, localCodes]);
+  const emptyIntersection = !!(navbarSearch.skus.length && localCodes.length && !selectedCodes.length);
   const filters = useMemo(() => {
     const params = new URLSearchParams();
-    if (appliedSkus.trim()) {
-      const codes=appliedSkus.trim().split(/[,;\s]+/);
-      if(codes.length>1 && codes.every(code=>/\d/.test(code)))params.set("skus",codes.join(','));
-      else params.set("search",appliedSkus);
-    }
+    if (selectedCodes.length) params.set("skus", selectedCodes.join(","));
+    const text = [navbarSearch.text, localCodes.length ? "" : appliedSkus.trim()].filter(Boolean).join(" ");
+    if (text) params.set("search", text);
     sources.forEach((value) => params.append("source", value));
     sellers.forEach((value) => params.append("seller", value));
     fulfillment.forEach((value) => params.append("fulfillment", value));
@@ -138,19 +148,32 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
     if (dateTo) params.set("date_to", dateTo);
     params.set("date_order", dateOrder);
     return params.toString();
-  }, [appliedSkus, sources, sellers, fulfillment, dateFrom, dateTo, dateOrder]);
+  }, [appliedSkus, navbarSearch.text, selectedCodes, localCodes.length, sources, sellers, fulfillment, dateFrom, dateTo, dateOrder]);
 
+  const requestPage = view === "lead" ? 1 : page;
   useEffect(() => {
     const controller = new AbortController();
+    const page = requestPage;
     const params = new URLSearchParams(filters);
-    params.set("page", String(page));
-    params.set("page_size", String(PAGE_SIZE));
-    if (clearOnEmpty && !appliedSkus.trim()) {
+    if (emptyIntersection) {
       setOfferResult({ items: [], total: 0, page: 1, page_size: PAGE_SIZE });
       setSummaryResult({ items: [], total: 0, page: 1, page_size: PAGE_SIZE });
-      setError(""); setLoading(false);
+      setLeadRows([]); setError(""); setLoading(false);
       return;
     }
+    if (view === "lead") {
+      if (invalidPeriod) { setLoading(false); setError("A data final deve ser igual ou posterior à data inicial."); return; }
+      postalCodes?.forEach(cep => params.append("postal_codes", cep));
+      setLoading(true); setError(""); setLeadRows([]);
+      fetch(`${getApiBaseUrl()}/products/analytics/sheet/lead-time?${params}`, { signal: controller.signal, headers: apiAuthHeaders() })
+        .then(response => { if (!response.ok) throw new Error("Não foi possível carregar os prazos."); return response.json(); })
+        .then(data => { if (!controller.signal.aborted) { setLeadRows(data.items); setPage(current => Math.min(current, Math.max(1, Math.ceil(data.items.length / PAGE_SIZE)))); } })
+        .catch(reason => { if (!controller.signal.aborted) setError(reason.message); })
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+      return () => controller.abort();
+    }
+    params.set("page", String(page));
+    params.set("page_size", String(PAGE_SIZE));
     if (invalidPeriod) { setLoading(false); setError("A data final deve ser igual ou posterior à data inicial."); return; }
     setLoading(true);
     setError("");
@@ -175,7 +198,7 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
       .catch((reason) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Não foi possível carregar a planilha."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [appliedSkus, filters, invalidPeriod, page, revision, view, clearOnEmpty]);
+  }, [appliedSkus, filters, invalidPeriod, requestPage, revision, view, navbarLoading, emptyIntersection, postalCodes]);
 
   const result = view === "summary" ? summaryResult : offerResult;
   const hasCodes = summaryResult.items.some((item) => item.internal_code || item.external_id);
@@ -188,14 +211,6 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
   const toggleSeller = (value: string) => {
     setSellers((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
     setPage(1);
-  };
-
-  const applySelectedSkus = (items: string[]) => {
-    const selected = items.join(", ");
-    setSkus(selected);
-    setAppliedSkus(selected);
-    setPage(1);
-    setSkuSelectorOpen(false);
   };
 
   const exportAnalytics = async () => {
@@ -217,10 +232,7 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
       <div className="workspace-toolbar analytics-sheet-toolbar">
         <div className="analytics-search-controls">
           <div className="result-search">
-            <button type="button" className={skus ? "sku-select-trigger sku-select-trigger--active" : "sku-select-trigger"} onClick={() => setSkuSelectorOpen(true)} aria-label="Selecionar SKUs do banco local" data-tooltip="Selecionar SKUs">
-              <SquareCheckBig size={17} />
-              {skus && <span>{skus.split(/[,;\s]+/).filter(Boolean).length}</span>}
-            </button>
+            <Search size={16} aria-hidden="true" />
             <input value={skus} onChange={(event) => setSkus(event.target.value)} placeholder="Buscar" aria-label="Filtrar por SKUs" />
             {skus && <button className="icon-only-button" type="button" onClick={() => setSkus("")} aria-label="Limpar SKUs"><X size={14} /></button>}
           </div>
@@ -241,7 +253,7 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
           {filterOpen && <div ref={filterMenu} popover="manual" className="filter-popover workspace-filter-popover">
             <div className="workspace-filter-popover__header flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
               <p className="text-xs font-semibold text-[var(--foreground)]">Filtrar resultados</p>
-              {filterCount > 0 && <button type="button" className="text-xs font-semibold text-[var(--accent)]" onClick={() => { setSources([]); setSellers([]); setFulfillment([]); setDateFrom(""); setDateTo(""); setDateOrder("desc"); setPage(1); }}>Limpar</button>}
+              {filterCount > 0 && <button type="button" className="text-xs font-semibold text-[var(--accent)]" onClick={() => { setSources([]); setSellers([]); setFulfillment([]); setDateOrder("desc"); setPage(1); }}>Limpar</button>}
             </div>
             <div className="filter-sections">
               {optionsError && <p className="analytics-sheet__error" role="alert">{optionsError}</p>}
@@ -275,16 +287,35 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
           </div>}
         </div>
         <button type="button" className="icon-only-button toolbar-button" disabled={loading} onClick={() => setRevision((value) => value + 1)} aria-label="Atualizar Database" data-tooltip="Atualizar"><RefreshCw size={15} /></button>
-        <button type="button" className="icon-only-button icon-button analytics-export-button" onClick={() => void exportAnalytics()} disabled={exporting || loading || !!error || filtersPending || invalidPeriod || !result.total} aria-label="Exportar Database para Excel" data-tooltip="Exportar para Excel">
+        <button type="button" className="icon-only-button icon-button analytics-export-button" onClick={() => void exportAnalytics()} disabled={view === "lead" || exporting || loading || !!error || filtersPending || invalidPeriod || !result.total} aria-label="Exportar Database para Excel" data-tooltip="Exportar para Excel">
           {exporting ? <OrbitingSpheres size={17} className="animate-spin" /> : <FileSpreadsheet size={17} />}
         </button>
       </div>
-      <div className="tab-scroll-region paginated-region">
+      <div className="tab-scroll-region paginated-region database-list-space">
       <section className="data-panel analytics-sheet paginated-panel" aria-label="Database de ofertas">
       <ViewTabs className="analytics-sheet__views" label="Tipo de planilha" panelId="database-view-panel" tabs={databaseViews} value={view} onChange={(value) => { setView(value); setPage(1); }} />
       <div id="database-view-panel" role="tabpanel" className="paginated-panel__body" aria-labelledby={`database-view-panel-tab-${view}`}>
       {(error || exportError) && <p className="analytics-sheet__error" role="alert">{error || exportError}</p>}
-      <div role="region" aria-label={view === "summary" ? "Tabela por SKU" : "Tabela por lojista"} aria-busy={loading} tabIndex={0} className={`analytics-sheet__scroll ${loading && !result.items.length ? "analytics-sheet__scroll--loading" : ""}`}>
+      {view === "lead" ? <>
+        <div ref={scrollbarInset} role="region" aria-label="Prazos por estado" aria-busy={loading} tabIndex={0}
+          className={`analytics-sheet__scroll database-lead ${loading ? "analytics-sheet__scroll--loading" : ""}`}>
+          {loading ? <div className="database-lead__status" role="status" aria-label="Carregando prazos"><OrbitingSpheres size={22} /></div> :
+            leadRows.length ? <table className="analytics-sheet__table">
+              <thead><tr>{["Estado", "Loja", "CEP", "Tipo de dia", "Menor prazo", "Média do prazo máximo", "Maior prazo", "Ofertas"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+              <tbody>{leadRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(row =>
+                <tr key={JSON.stringify([row.uf, row.source, row.postal_code, row.days_type])}>
+                  <td><span className="database-lead__uf">{row.uf}</span>{row.state}</td>
+                  <td className="analytics-sheet__seller">{row.source}</td>
+                  <td>{row.postal_code.replace(/^(\d{5})(\d{3})$/, "$1-$2")}</td>
+                  <td>{row.days_type === "business" ? "Úteis" : row.days_type === "calendar" ? "Corridos" : "Não informado"}</td>
+                  {[row.minimum, row.average, row.maximum].map((days, index) => <td className="analytics-sheet__number" key={index}>{days.toLocaleString("pt-BR")} {days === 1 ? "dia" : "dias"}</td>)}
+                  <td className="analytics-sheet__number">{row.count}</td>
+                </tr>)}</tbody>
+            </table> : !error && <p className="analytics-sheet__no-results">Nenhum prazo registrado para os filtros selecionados.</p>}
+        </div>
+        <PaginationFooter page={page} pageSize={PAGE_SIZE} total={leadRows.length} onPageChange={setPage} />
+      </> : <>
+      <div ref={scrollbarInset} role="region" aria-label={view === "summary" ? "Tabela por SKU" : "Tabela por lojista"} aria-busy={loading} tabIndex={0} className={`analytics-sheet__scroll ${loading && !result.items.length ? "analytics-sheet__scroll--loading" : ""}`}>
         {view === "summary" ? (
         <table className="analytics-sheet__table">
           <thead><tr><th>SKU</th>{hasCodes && <><th>Código interno</th><th>ID externo</th></>}<th>Produto</th><th>Subfamília</th><th>Categoria</th><th>Cluster</th><th>Mercado</th><th>Lojas</th><th>Lojistas</th><th>Ofertas</th><th>Preço médio</th><th>Melhor preço</th><th>Maior preço</th><th>Melhor lojista</th><th data-tooltip="Preço médio menos o melhor preço">Diferença</th><th>Diferença (%)</th></tr></thead>
@@ -319,18 +350,10 @@ export default function AnalyticsSpreadsheet({ clearOnEmpty = false }: { clearOn
       </div>
       {!loading && !error && !result.items.length && <p className="analytics-sheet__no-results" role="status">Nenhum dado para os filtros selecionados.</p>}
       <PaginationFooter page={page} pageSize={PAGE_SIZE} total={result.total} onPageChange={setPage} />
+      </>}
       </div>
     </section>
     </div>
-    {skuSelectorOpen && (
-      <SkuPickerDialog
-        initialSelection={[...new Set(skus.split(/[,;\s]+/).map(value => value.trim().toUpperCase()).filter(Boolean))]}
-        action="Aplicar"
-        allowEmpty
-        onApply={applySelectedSkus}
-        onDismiss={() => setSkuSelectorOpen(false)}
-      />
-    )}
     </>
   );
 }

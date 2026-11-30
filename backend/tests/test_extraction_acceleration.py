@@ -90,6 +90,36 @@ class ExtractionAccelerationTests(unittest.TestCase):
             self.assertEqual(json.loads(db.get(ExtractionJobItem, first_id).results_json), [{'sku': 'W10531315'}])
         self.assertEqual(resources.snapshot()['active_requests'], 0)
 
+    def test_cancel_releases_queue_while_a_store_is_still_answering(self):
+        started, release, finished = (threading.Event() for _ in range(3))
+
+        def processor(sku, options):
+            started.set()
+            try:
+                release.wait(8)
+                return {'status': 'updated'}
+            finally:
+                finished.set()
+
+        job = queue.enqueue_extraction_job(['W10531315'], mode='precise', stores=['shopee'], owner_user_id=1)
+        queue.configure_extraction_processor(processor)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            run = pool.submit(queue._process_job_batch, job['id'])
+            try:
+                self.assertTrue(started.wait(3))
+                receipt = queue.cancel_extraction_job(job['id'], owner_user_id=1)
+                self.assertEqual(receipt['status'], 'cancelled')
+                self.assertEqual(run.result(timeout=2), 'cancelled')
+                self.assertFalse(finished.is_set())
+                next_job = queue.enqueue_extraction_job(['W11199342'], mode='quick', owner_user_id=2)
+                self.assertEqual(next_job['status'], 'queued')
+            finally:
+                release.set()
+                self.assertTrue(finished.wait(2))
+        final = queue.get_extraction_job(job['id'], include_items=True)
+        self.assertEqual(final['items'][0]['status'], 'cancelled')
+        self.assertEqual(final['success_count'], 0)
+
     def test_cancel_signals_collector_before_waiting_for_database_writer(self):
         started = threading.Event()
 

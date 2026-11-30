@@ -358,6 +358,19 @@ Execute `servidor.bat`. O inicializador compila a interface, inicia ou reutiliza
 
 `iniciar.bat` continua disponível para o modo local.
 
+### Abrir Mercado Livre ou Shopee na sessão Windows de DEUSM2
+
+O servidor pode continuar no Agendador de Tarefas sob a conta de serviço da TI. O administrador do NeveTracker escolhe o destino da janela em **Integrações → Mercado Livre ou Shopee → Local de execução do navegador**. A escolha é salva por loja na VM.
+
+1. Use a versão atual do projeto na VM, com Chrome ou Edge instalado, e entre no Windows como DEUSM2.
+2. Em cada loja desejada, selecione **Sessão de DEUSM2 na VM**. Com o uso da conta ativo, a seleção inicia a conexão. Se estiver desativado, a conexão começa ao ativá-lo. O painel pode ser acessado de qualquer computador autorizado da rede.
+3. O NeveTracker reutiliza o navegador dedicado se estiver disponível. Quando roda no desktop de DEUSM2, pode abrir a janela diretamente. Quando roda como serviço, aciona a tarefa da loja e, se faltar, tenta registrá-la com as permissões da própria conta. O modal acompanha o preparo. Na janela aberta, conclua o login ou a verificação da loja.
+4. Se o Windows negar a permissão de preparo, a TI pode clicar com o botão direito em `preparar_navegadores_vm.bat` na pasta do projeto e escolher **Executar como administrador**. O assistente pede a conta Windows usada pela tarefa do servidor. Pressionar Enter seleciona SYSTEM. Após o preparo, clique em **Conectar conta** ou **Abrir loja** no modal.
+
+Desconectar o RDP permite retomar a mesma sessão se a política da empresa a mantiver. Encerrar a sessão ou reiniciar a VM exige novo login Windows para abrir o navegador nesse desktop. O agendamento do backend continua independente.
+
+O registro usa o token interativo do Windows. O navegador mantém um perfil dedicado por loja. A conta de serviço recebe permissão para acionar a tarefa e ler o arquivo de conexão local. A comunicação com o navegador usa a interface de loopback da própria VM.
+
 ## Lead Time por loja e destino
 
 Na sidebar, abra **Lead Time** e informe o SKU na barra de pesquisa superior. A tabela mostra as 15 lojas por 26 estados e Distrito Federal, com filtro por região. Caso selecione vários SKUs na navbar, escolha qual deles visualizar no seletor da aba.

@@ -50,6 +50,7 @@ test-results/
 blob-report/
 
 # Local project state
+/exports/
 docs/
 .tools/
 .iniciar.lock/

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Plus } from "lucide-react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { StyledSelect } from "./StyledSelect";
 import { useAnchoredPopover } from "./useAnchoredPopover";
 import { EXTRACTION_STORES } from "./ExtractionStoreSelect";
@@ -66,7 +66,15 @@ export default function ExtractionSellerSelect({ stores, values, onChange }: {
     <button ref={trigger} type="button" className="styled-select__trigger" aria-label="Lojistas da extração" aria-expanded={open} onClick={() => setOpen(!open)}><span>{count ? `${count} lojistas selecionados` : "Todos os lojistas"}</span><ChevronDown size={15}/></button>
     {open && <div ref={menu} popover="manual" className="filter-popover extraction-seller-options">
       <StyledSelect ariaLabel="Loja dos lojistas" value={selectedStore} options={choices} onChange={(value) => { setStore(value); setText(""); }}/>
-      <div className="extraction-seller-custom"><input aria-label="Nome do lojista" placeholder="Pesquisar ou adicionar lojista..." value={text} maxLength={160} onChange={(event) => setText(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); add(); } }}/><button type="button" className="icon-only-button icon-button" data-tooltip="Adicionar lojista" aria-label="Adicionar lojista" disabled={!text.trim()} onClick={add}><Plus size={17}/></button></div>
+      <div className="extraction-seller-custom">
+        <div className="result-search">
+          <Search size={16} aria-hidden="true" />
+          <input type="search" aria-label="Nome do lojista" placeholder="Pesquisar ou adicionar lojista..."
+            value={text} maxLength={160} onChange={event => setText(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); add(); } }} />
+        </div>
+        <button type="button" className="icon-only-button icon-button" data-tooltip="Adicionar lojista" aria-label="Adicionar lojista" disabled={!text.trim()} onClick={add}><Plus size={17}/></button>
+      </div>
       <button type="button" className="filter-option" onClick={() => change([])}>Todos os lojistas</button>
       {loading && <div className="extraction-seller-loading" role="status" aria-label="Carregando lojistas"><OrbitingSpheres size={18}/></div>}
       {error && <p className="extraction-seller-error" role="alert">{error}</p>}

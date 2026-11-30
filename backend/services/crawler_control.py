@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from models.product import CrawlerControl
@@ -35,6 +36,9 @@ def get_control(db):
 def serialize_control(control):
     return {
         "default_mode": control.default_mode,
+        **{"priority_skus": getattr(control, 'priority_skus', []),
+           "priority_stores": getattr(control, 'priority_stores', []),
+           **json.loads(getattr(control, 'priority_json', None) or "{}")},
         "external_discovery_fallback": control.external_discovery_fallback,
         "playwright_product_fallback": control.playwright_product_fallback,
         "playwright_shipping_fallback": control.playwright_shipping_fallback,
@@ -56,7 +60,9 @@ def serialize_control(control):
 
 def update_control(db, payload):
     control = _get_stored_control(db)
-    for field, value in {**payload.model_dump(), **FIXED_SETTINGS}.items():
+    values = payload.model_dump()
+    control.priority_json = json.dumps({key: values.pop(key) for key in ("priority_skus", "priority_stores")})
+    for field, value in {**values, **FIXED_SETTINGS}.items():
         setattr(control, field, value)
     db.commit()
     db.refresh(control)

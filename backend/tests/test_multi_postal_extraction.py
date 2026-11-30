@@ -1,7 +1,7 @@
 import json
 import asyncio
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch,MagicMock
 from io import BytesIO
 from openpyxl import load_workbook
@@ -20,6 +20,48 @@ from services.product_resolver import ProductIdentity,resolve_candidate
 
 
 class MultiPostalTests(unittest.TestCase):
+    @patch('services.delivery_destinations.resolve_cep', return_value={'uf': 'SP'})
+    @patch('services.shopee_shipping.quote_destinations')
+    def test_shopee_aliases_share_shipping_but_variants_remain_distinct(self, quote, _resolve):
+        quote.side_effect = lambda item, ceps: {
+            cep: {**item, 'destination_zip': cep, 'shipping_cost': 12, 'delivery_max_days': 3}
+            for cep in ceps
+        }
+        base = 'https://shopee.com.br/product/15/901'
+        urls = [base, 'https://shopee.com.br/Produto-i.15.901', base + '?model_id=2', base + '?model_id=3']
+        offers = [{**self.item, 'source': 'Shopee', 'store': 'Loja A', 'url': url} for url in urls]
+        start = datetime.utcnow()
+        for _ in range(2):
+            rows = collect_destinations(self.db, 'BRM46MB', offers, ['30130003', '80530908'], refreshed_after=start)
+            self.assertEqual(len(rows), 6)
+        self.assertEqual(quote.call_count, 3)
+        self.assertEqual(self.db.query(LeadTimeQuote).count(), 6)
+
+    def test_bundle_prices_do_not_compete_with_an_individual_appliance(self):
+        base = ProductIdentity(sku='BRO88AK', name='Geladeira Brastemp BRO88AK')
+        self.assertTrue(resolve_candidate(base, {'name': 'Geladeira Brastemp BRO88AK'}).accepted)
+        title = 'Combo Geladeira Brastemp BRO88AK e Lava-louças BLF61AR'
+        self.assertFalse(resolve_candidate(base, {'name': title, 'structured_sku': 'BRO88AK'}).accepted)
+        bundle = ProductIdentity(sku='BRO8_BLF6_CJ', name=title)
+        self.assertTrue(resolve_candidate(bundle, {'name': title, 'structured_sku': bundle.sku}).accepted)
+
+    @patch('services.delivery_destinations.resolve_cep', return_value={'uf': 'SP'})
+    @patch('services.vtex_public.quote_offer')
+    def test_regional_price_and_stockout_replace_the_display_price_even_on_resume(self, quote, _resolve):
+        start = datetime.utcnow()
+        ceps = ['30130003', '80530908']
+        def regional(item, cep):
+            price = 85 if cep == ceps[0] else None
+            return {**item, 'price': price, '_price_verified': True, 'destination_zip': cep,
+                    'shipping_cost': 10 if price else None, 'delivery_max_days': 3 if price else None,
+                    'availability': 'in_stock' if price else 'out_of_stock'}
+        quote.side_effect = regional
+        for _ in range(2):
+            rows = collect_destinations(self.db, 'BRM46MB', [{**self.item, 'current_price': 100}], ceps,
+                                        refreshed_after=start)
+            self.assertEqual({r['destination_zip']: r['current_price'] for r in rows}, dict(zip(ceps, [85, None])))
+        self.assertEqual(quote.call_count, 2)
+
     @patch('services.vtex_public.quote_offer')
     @patch('services.delivery_destinations.requests.get')
     def test_definitively_missing_postal_code_is_cached_without_quoting_store(self, lookup, quote):
@@ -442,9 +484,28 @@ class MultiPostalTests(unittest.TestCase):
         self.assertEqual(set(book.sheetnames),{'Database','Ofertas','Analytics por SKU','Preço por loja','Comparar lojas','Lead Time detalhes','Frete por estado','Histórico de preços'})
         sheet=book['Database'];headers=[c.value for c in sheet[1]];index=headers.index('CEP')
         self.assertEqual({row[index] for row in sheet.iter_rows(min_row=2,values_only=True)},{'01002020','30130003'})
-        self.assertTrue(sheet.cell(2,headers.index('Atualizado em (UTC)')+1).is_date)
+        date_cell = sheet.cell(2, headers.index('Atualizado em (Brasília, UTC-3)') + 1)
+        self.assertTrue(date_cell.is_date)
+        cep = sheet.cell(2, index + 1).value
+        utc_stamp = self.db.query(PriceHistory.timestamp).filter_by(destination_zip=cep).scalar()
+        self.assertLess(abs(date_cell.value - (utc_stamp - timedelta(hours=3))), timedelta(milliseconds=1))
         self.assertEqual(sheet.cell(2,headers.index('Frete')+1).number_format,'#,##0.00')
         self.assertEqual(len(book['Preço por loja']._charts),1)
+        selective=load_workbook(complete_workbook(self.db,'test-job',sections=['database','history']))
+        self.assertEqual(selective.sheetnames, ['Database', 'Histórico de preços'])
+
+    def test_database_lead_time_aggregates_only_saved_requested_destinations_by_day_type(self):
+        from services.database_lead_time import saved_delivery_ranges
+        for i, (cep, uf, kind, maximum) in enumerate([
+            ('01001000','SP','business',2),('01001000','SP','business',6),
+            ('01001000','SP','calendar',8),('30130003','MG','business',5),
+        ]):
+            self.db.add(LeadTimeQuote(quote_key=str(i),sku='BRM46MB',source='Brastemp',seller=f'Loja {i}',url=f'https://brastemp.com.br/{i}',
+                uf=uf,postal_code=cep,item_json='{}',status='quoted',delivery_max_days=maximum,delivery_days_type=kind))
+        self.db.commit()
+        result=saved_delivery_ranges(self.db,'BRM46MB','',[],[],[],['01001-000'],None,None)
+        self.assertEqual({row['uf'] for row in result},{'SP'})
+        self.assertEqual({row['days_type']: row['average'] for row in result},{'business':4,'calendar':8})
 
     def test_shipping_map_uses_custom_postal_without_borrowing_capital_quote(self):
         from services.lead_time_service import get_shipping_map

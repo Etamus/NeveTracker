@@ -78,12 +78,9 @@ def public_render(function):
                 try:
                     check_cancelled()
                 except ExtractionCancelled:
-                    if not future.cancel():
-                        # An active lease must finish cleanup on its worker.
-                        try:
-                            future.result()
-                        except Exception:
-                            pass
+                    # The browser worker owns the lease and closes it in its
+                    # finally block, even when the calling job has returned.
+                    future.cancel()
                     raise
             else:
                 check_cancelled()

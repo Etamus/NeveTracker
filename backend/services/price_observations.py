@@ -71,7 +71,8 @@ def _label(value):
 
 
 def verified_observations(query, current=False):
-    return query.filter(~exists().where(
+    from services.store_registry import excluded_store_rows
+    return query.filter(~excluded_store_rows(OfferObservation.source, OfferObservation.url), ~exists().where(
         (ProductSource.sku==OfferObservation.sku)
         & (ProductSource.url==OfferObservation.url)
         & (ProductSource.seller==OfferObservation.seller)

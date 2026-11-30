@@ -13,6 +13,8 @@ export function useAnchoredPopover(
     const anchor = trigger.current, menu = popup.current;
     if (!open || !anchor || !menu) return;
     menu.showPopover?.();
+    let lastAnchor = "";
+    let upwards: boolean | undefined;
     const position = () => {
       const zoom = menu.currentCSSZoom || 1;
       const bounds = anchor.getBoundingClientRect();
@@ -26,7 +28,11 @@ export function useAnchoredPopover(
       const below = Math.max(0, height - rect.bottom - gap - margin);
       const limit = showAllOptions ? height - 2 * margin : parseFloat(menuStyle.getPropertyValue("--menu-limit")) || height;
       const desired = Math.min(limit, menu.scrollHeight + menu.offsetHeight - menu.clientHeight);
-      const upwards = below < desired && above > below;
+      const viewport = `${width}:${height}:${rect.top}:${rect.bottom}`;
+      if (viewport !== lastAnchor) {
+        lastAnchor = viewport;
+        upwards = below < desired && above > below;
+      }
       menu.style.maxHeight = `${showAllOptions ? limit : Math.min(limit, upwards ? above : below)}px`;
       const top = upwards ? rect.top - gap - menu.offsetHeight : rect.bottom + gap;
       menu.style.top = `${Math.max(margin, Math.min(top, height - menu.offsetHeight - margin))}px`;
@@ -41,12 +47,14 @@ export function useAnchoredPopover(
     };
     position();
     const observer = new ResizeObserver(position);
-    observer.observe(menu);
+    const content = new MutationObserver(position);
+    content.observe(menu, { childList: true, subtree: true });
     observer.observe(anchor);
     window.addEventListener("resize", position);
     window.addEventListener("scroll", onScroll, true);
     return () => {
       observer.disconnect();
+      content.disconnect();
       window.removeEventListener("resize", position);
       window.removeEventListener("scroll", onScroll, true);
       if (menu.isConnected) menu.hidePopover?.();

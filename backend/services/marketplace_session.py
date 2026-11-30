@@ -25,12 +25,42 @@ def configuration(store):
 
 def metadata_file(store):
     profile,_,_,_=configuration(store)
-    return profile.parent/(store.replace('_','-')+'-validation.json')
+    prefix = store.replace('_','-') + ('-deusm2' if browser_location(store)=='deusm2' else '')
+    return profile.parent/(prefix+'-validation.json')
+
+
+def browser_location(store):
+    from services.marketplace_intervention import _path, _read
+    return _read(_path(store, 'browser-location')).get('location', 'server')
+
+
+def set_browser_location(store, location):
+    from services.marketplace_intervention import _path, _write
+    _, slot, _, _ = configuration(store)
+    if location not in {'server', 'deusm2'}:
+        raise ValueError('Local do navegador inválido.')
+    if browser_location(store) == location:
+        return False
+    if not slot.acquire(blocking=False):
+        raise ValueError('Aguarde a operação atual desta loja para alterar o local do navegador.')
+    try:
+        state = _interactive_state(store)
+        if state and state['status'] in {'opening', 'waiting'}:
+            raise ValueError('Conclua a verificação aberta antes de mudar o local.')
+        if location == 'deusm2' and os.name != 'nt':
+            raise ValueError('A sessão de DEUSM2 requer um servidor Windows.')
+        with _lock:
+            _write(_path(store, 'browser-location'), {'location': location})
+            _states.pop(store, None)
+        return True
+    finally:
+        slot.release()
 
 
 def _lease_file(store):
     profile,_,_,_=configuration(store)
-    return profile.parent/(store+'-interactive-session.json')
+    prefix = store + ('-deusm2' if browser_location(store)=='deusm2' else '')
+    return profile.parent/(prefix+'-interactive-session.json')
 
 
 def _process_alive(pid):
@@ -64,7 +94,7 @@ def session_status(store):
     from services.marketplace_intervention import enabled,pending
     if not enabled(store):return {'status':'disabled','message':'Uso da conta do navegador desativado.'}
     external=_interactive_state(store)
-    if external and external['status'] in {'opening','waiting'}:return external
+    if external and external['status'] in {'opening','waiting','error'}:return external
     access=pending(store)
     if access:return {'status':'access_required','message':f"Aguardando verificação de acesso. Pesquise {access['sku']} na janela da loja."}
     if external:return external
@@ -115,6 +145,9 @@ def browser_options(visible=False):
 def browser_endpoint(store):
     """Only attach to the dedicated browser started for this store."""
     profile,_,_,_=configuration(store)
+    if browser_location(store)=='deusm2':
+        from services.windows_browser_session import endpoint
+        return endpoint(store)
     port=9471 if store=='mercado_livre' else 9472
     try:
         owner=json.loads((profile.parent/(store+'-browser.json')).read_text(encoding='utf-8'))
@@ -134,6 +167,10 @@ def ensure_account_browser(store):
     if not enabled(store):return None
     endpoint=browser_endpoint(store)
     if endpoint or not metadata_file(store).exists():return endpoint
+    if browser_location(store)=='deusm2':
+        from services.windows_browser_session import DesktopUnavailable, launch
+        try:return launch(store, background=True)
+        except DesktopUnavailable:return None
     from playwright.sync_api import sync_playwright
     with sync_playwright() as runtime:
         return launch_account_browser(runtime,store,'about:blank',background=True)
@@ -142,6 +179,9 @@ def ensure_account_browser(store):
 def launch_account_browser(runtime,store,url,background=False):
     endpoint=browser_endpoint(store)
     if endpoint:return endpoint
+    if browser_location(store)=='deusm2':
+        from services.windows_browser_session import launch
+        return launch(store, background=background)
     import subprocess
     profile,_,_,_=configuration(store);profile.mkdir(parents=True,exist_ok=True)
     port=9471 if store=='mercado_livre' else 9472
@@ -174,6 +214,11 @@ def account_context(runtime,store,visible=False):
         finally:context.close();browser.close()
         return
     endpoint=browser_endpoint(store)
+    if not endpoint and browser_location(store)=='deusm2':
+        from services.windows_browser_session import DesktopUnavailable
+        if not metadata_file(store).exists():
+            raise DesktopUnavailable('Conecte a conta pela sessão Windows de DEUSM2 em Integrações.')
+        endpoint=launch_account_browser(runtime,store,'about:blank',background=True)
     if endpoint:
         browser=runtime.chromium.connect_over_cdp(endpoint,timeout=10000)
         domain='https://www.mercadolivre.com.br/' if store=='mercado_livre' else 'https://shopee.com.br/'
@@ -198,6 +243,8 @@ def start_validation(store):
     if not enabled(store):raise ValueError('Ative o uso da conta antes de conectar.')
     _,slot,label,_=configuration(store)
     opening_message='' if store=='shopee' else f'Abrindo a janela de {label}.'
+    if browser_location(store)=='deusm2':
+        opening_message='Preparando o navegador na sessão de DEUSM2 na VM…'
     external=_interactive_state(store)
     if external and external['status'] in {'opening','waiting'}:return external
     with _lock:

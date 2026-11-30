@@ -27,6 +27,27 @@ class IndexedDiscoveryTests(unittest.TestCase):
         isolate_marketplace_control(self)
         self.identity = ProductIdentity(sku="W11199342")
 
+    def test_search_urls_are_only_used_for_discovery_in_all_stores(self):
+        from crawlers.paged_discovery import STORE_HOSTS, search_url, valid_product_url
+        for store in STORE_HOSTS:
+            with self.subTest(store=store):
+                self.assertFalse(valid_product_url(search_url(store, "W11199342"), store))
+        self.assertTrue(valid_product_url("https://www.refrigeracaomota.com.br/?p=123", "refrigeracao_mota"))
+
+    @patch("services.bing_shopping._product_page_offer")
+    @patch("services.bing_shopping.create_resilient_session")
+    def test_precise_index_defers_only_eligible_product_links_to_the_collector(self, session, product_page):
+        from services.bing_shopping import _discover_product_pages
+        urls = ["https://loja.example/produto", "https://www.dufrio.com.br/sensor",
+                "https://lista.mercadolivre.com.br/sensor", "https://www.magazinevoce.com.br/magazineoficial/p/1/"]
+        session.return_value.get.return_value = SimpleNamespace(status_code=200, text="".join(
+            f'<div class="result"><a class="result__a" href="{url}">Magazine Luiza W11199342</a></div>'
+            for url in urls))
+        results = _discover_product_pages("W11199342", ("magalu",))
+        self.assertEqual([item["url"] for item in results], [urls[-1]])
+        self.assertTrue(results[0]["_requires_pdp_verification"])
+        product_page.assert_not_called()
+
     def test_browser_waits_for_delayed_public_cards(self):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as runtime:

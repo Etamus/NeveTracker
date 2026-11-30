@@ -26,6 +26,7 @@ const useHeroSection = (postalCodes: string[] = ['01001000']) => {
   const [comparisonRows, setComparisonRows] = useState<ComparisonRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [databaseSearch, setDatabaseSearch] = useState<{ text: string; skus: string[] }>({ text: "", skus: [] });
   const [lastQuery, setLastQuery] = useState("");
   const [searchCleared, setSearchCleared] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -34,6 +35,7 @@ const useHeroSection = (postalCodes: string[] = ['01001000']) => {
     request.current?.abort();
     request.current = null;
     setProducts([]); setComparisonRows([]);
+    setDatabaseSearch(current => current.text || current.skus.length ? { text: "", skus: [] } : current);
     setLastQuery(""); setSearchError(""); setLoading(false);
   }, []);
   useEffect(() => {
@@ -62,13 +64,14 @@ const useHeroSection = (postalCodes: string[] = ['01001000']) => {
 
     const apiBase = getApiBaseUrl();
     const skus = [...new Set(selectedSkus.map((sku) => sku.trim().toUpperCase()).filter(Boolean))];
+    setDatabaseSearch({ text: skus.length ? "" : query, skus });
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
 
     try {
       const response = skus.length
-        ? await fetch(`${apiBase}/products/search/batch?include_stores=false`, {
+        ? await fetch(`${apiBase}/products/search/batch?include_stores=false&navbar=true`, {
             signal: controller.signal,
             method: "POST",
             headers: apiAuthHeaders({ "Content-Type": "application/json" }),
@@ -89,8 +92,28 @@ const useHeroSection = (postalCodes: string[] = ['01001000']) => {
           ? detail.detail : "Não foi possível carregar as ofertas. Tente novamente.");
       }
 
-      const data = (await response.json()) as SearchResponse;
+      let data = (await response.json()) as SearchResponse;
       if (controller.signal.aborted || request.current !== controller) return;
+      const queued = data.lookup_ids || (data.lookup_id ? [data.lookup_id] : []);
+      if (queued.length) {
+        setProducts(data.results || []);
+        setComparisonRows(data.comparison || []);
+        setLastQuery(`${queryLabel || query} · Pesquisa rápida na fila`);
+        for (;;) {
+          await new Promise(resolve => window.setTimeout(resolve, 1800));
+          if (controller.signal.aborted) return;
+          const poll = await fetch(`${apiBase}/products/search/lookups/poll`, {
+            method: "POST", body: JSON.stringify(queued), signal: controller.signal,
+            headers: apiAuthHeaders({ "Content-Type": "application/json" }),
+          });
+          if (!poll.ok) throw new Error("Não foi possível acompanhar a pesquisa na fila.");
+          const result = await poll.json() as SearchResponse;
+          if (!result.ready) continue;
+          data = { ...result, results: [...(data.results || []), ...(result.results || [])], comparison: [...(data.comparison || []), ...(result.comparison || [])] };
+          setLastQuery(queryLabel || query);
+          break;
+        }
+      }
       const receivedProducts = data.results || [];
       const receivedComparison = data.comparison || [];
 
@@ -115,6 +138,7 @@ const useHeroSection = (postalCodes: string[] = ['01001000']) => {
     loading,
     searchError,
     lastQuery,
+    databaseSearch,
     searchCleared,
     setProductName,
     handleSearch,

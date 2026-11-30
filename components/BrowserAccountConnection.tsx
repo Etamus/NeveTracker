@@ -3,13 +3,16 @@ import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { getApiBaseUrl } from "./HeroSection/viewModel";
 import { apiAuthHeaders } from "../src/apiAuth";
+import { StyledSelect } from "./StyledSelect";
 
 type Store = "mercado_livre" | "shopee";
-type AccountStatus = { status: string; message: string; enabled?: boolean; intervention?: { sku: string; reason: string } | null };
+type Location = "server" | "deusm2";
+type AccountStatus = { status: string; message: string; enabled?: boolean; location?: Location; intervention?: { sku: string; reason: string } | null };
 
 export default function BrowserAccountConnection({ store }: { store: Store }) {
   const [account, setAccount] = useState<AccountStatus>({ status: "loading", message: "" });
   const [busy, setBusy] = useState(false);
+  const [requestError, setRequestError] = useState("");
   const label = store === "shopee" ? "Shopee" : "Mercado Livre";
   useEffect(() => {
     const controller = new AbortController();
@@ -29,23 +32,26 @@ export default function BrowserAccountConnection({ store }: { store: Store }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [store]);
   const action = async (type: "connect" | "confirm") => {
+    setRequestError("");
     setBusy(true);
     try {
       const response = await fetch(`${getApiBaseUrl()}/integrations/accounts/${store}/${type}`, { method: "POST", headers: apiAuthHeaders() });
       const data = await response.json() as AccountStatus & { detail?: string };
       if (!response.ok) throw new Error(data.detail || "Não foi possível conectar a conta.");
       setAccount((current) => ({ ...current, ...data }));
-    } catch (reason) { setAccount((current) => ({ ...current, status: "error", message: reason instanceof Error ? reason.message : "Falha ao conectar a conta." })); }
+    } catch (reason) { setRequestError(reason instanceof Error ? reason.message : "Falha ao conectar a conta."); }
     finally { setBusy(false); }
   };
-  const toggle = async (enabled: boolean) => {
+  const configure = async (change: { enabled: boolean } | { location: Location }) => {
+    setRequestError("");
     setBusy(true);
     try {
-      const response = await fetch(`${getApiBaseUrl()}/integrations/accounts/${store}`, { method: "PUT", headers: apiAuthHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ enabled }) });
+      const suffix = "location" in change ? "/location" : "";
+      const response = await fetch(`${getApiBaseUrl()}/integrations/accounts/${store}${suffix}`, { method: "PUT", headers: apiAuthHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(change) });
       const data = await response.json() as AccountStatus & { detail?: string };
       if (!response.ok) throw new Error(data.detail || "Não foi possível alterar o uso da conta.");
       setAccount(data);
-    } catch (reason) { setAccount((current) => ({ ...current, message: reason instanceof Error ? reason.message : "Falha ao salvar." })); }
+    } catch (reason) { setRequestError(reason instanceof Error ? reason.message : "Falha ao salvar."); }
     finally { setBusy(false); }
   };
   const waiting = account.status === "opening" || account.status === "waiting";
@@ -55,13 +61,16 @@ export default function BrowserAccountConnection({ store }: { store: Store }) {
         account.status === "loading" && <span role="status" aria-label="Carregando estado da conta"><OrbitingSpheres size={17} /></span>
       ) : (
         <label className="schedule-toggle">
-          <input type="checkbox" aria-label={`Usar conta do ${label}`} checked={account.enabled} disabled={busy} onChange={(event) => void toggle(event.target.checked)} />
+          <input type="checkbox" aria-label={`Usar conta do ${label}`} checked={account.enabled} disabled={busy} onChange={(event) => void configure({ enabled: event.target.checked })} />
           <span className="schedule-toggle__track" aria-hidden="true"><span className="schedule-toggle__thumb" /></span>
         </label>
       )}
     </div>
     <div className="integration-config"><section className="integration-config-section">
-    <div className="integration-config-section__head"><strong>Conta para extrações</strong></div>
+    <div className="integration-config-section__head"><strong>Local de execução do navegador</strong></div>
+    <StyledSelect<Location> ariaLabel="Local de execução do navegador" value={account.location || "server"} disabled={busy || waiting || !account.location}
+      options={[{ value: "server", label: "Sessão do servidor (padrão)" }, { value: "deusm2", label: "Sessão de DEUSM2 na VM" }]}
+      onChange={(location) => void configure({ location })} />
     <div className="integration-account-actions">
       <button type="button" className="button-secondary" onClick={() => void action("connect")} disabled={busy || waiting || !account.enabled}>
         {account.status === "opening" ? <OrbitingSpheres size={15} className="animate-spin" /> : <ExternalLink size={15} />}
@@ -70,6 +79,6 @@ export default function BrowserAccountConnection({ store }: { store: Store }) {
       {(waiting || account.intervention) && <button type="button" className="button-primary" onClick={() => void action("confirm")} disabled={busy || !account.enabled || account.status === "opening"}>Já corrigi</button>}
     </div>
     </section></div>
-    {account.message && !(store === "shopee" && account.status === "opening") && <p className="integration-browser-status" role="status">{account.message}</p>}
+    {(requestError || account.message) && <p className="integration-browser-status" role="status">{requestError || account.message}</p>}
   </div>;
 }

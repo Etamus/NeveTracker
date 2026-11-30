@@ -146,7 +146,12 @@ def find_target_store(*values):
     for value in values:
         if '://' not in str(value or ''):
             continue
-        host = (urlparse(str(value)).hostname or '').lower()
+        try:
+            host = (urlparse(str(value)).hostname or '').lower()
+        except ValueError:
+            return None
+        if excluded_store_url(value):
+            return None
         for alias, store in _STORE_HOSTS:
             if host == alias or host.endswith('.' + alias):
                 return store
@@ -162,3 +167,21 @@ def find_target_store(*values):
 def target_store_label(*values):
     store = find_target_store(*values)
     return store["label"] if store else None
+
+
+EXCLUDED_STORE_DOMAINS = ('angeloni.com.br', 'americanas.com.br', 'buscape.com.br',
+                          'fastshop.com.br', 'webcontinental.com.br', 'kitchenaid.com.br')
+EXCLUDED_STORE_LABELS = ('angeloni', 'americanas', 'buscape', 'buscapé', 'fast shop', 'webcontinental', 'kitchenaid')
+
+
+def excluded_store_url(url):
+    host = (urlparse(str(url or '')).hostname or '').lower()
+    return any(host == domain or host.endswith('.' + domain) for domain in EXCLUDED_STORE_DOMAINS)
+
+
+def excluded_store_rows(source, url):
+    from sqlalchemy import func, or_
+    normalized = func.lower(func.coalesce(url, ''))
+    return or_(func.lower(func.trim(func.coalesce(source, ''), ' .')).in_(EXCLUDED_STORE_LABELS),
+               *(normalized.like(pattern) for domain in EXCLUDED_STORE_DOMAINS
+                 for pattern in (f'%://{domain}/%', f'%://%.{domain}/%')))

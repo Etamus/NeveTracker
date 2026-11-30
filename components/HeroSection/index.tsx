@@ -1,10 +1,11 @@
+import SkuSelectionIcon from "../SkuSelectionIcon";
+import { scrollbarInset } from "../scrollbarInset";
 import ThemeSelector from "../ThemeSelector";
 import { parseTheme, resolveTheme, THEME_STORAGE_KEY, themeMedia, type ThemeMode } from "../../src/theme";
 import DialogBackdrop from "../DialogBackdrop";
 import ClearIcon from "../ClearIcon";
 import ExtractionSellerSelect, { type SellerSelection } from "../ExtractionSellerSelect";
 import DatePeriodSelect from "../DatePeriodSelect";
-import RowAlignedFrame from "../RowAlignedFrame";
 import OrbitingSpheres from "../OrbitingSpheres";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
@@ -18,9 +19,7 @@ import {
   Download,
   Eye,
   EyeOff,
-  ExternalLink,
   FileSpreadsheet,
-  FileDown,
   ClipboardList,
   Grid2X2,
   Info,
@@ -38,9 +37,7 @@ import {
   Shield,
   SlidersHorizontal,
   ShieldCheck,
-  SquareCheckBig,
   Trash2,
-  Truck,
   Upload,
   UserPlus,
   UserRound,
@@ -69,11 +66,6 @@ import type {
   ComparisonRow,
   CrawlerControlSettings,
   ExtractionJob,
-  IntegrationProviderSettings,
-  IntegrationSettingsResponse,
-  ProductSourceItem,
-  ProductSourceResponse,
-  SkuImportResponse,
   SkuStatusItem,
   SkuStatusResponse,
 } from "../../models/product.model";
@@ -88,8 +80,6 @@ import {
   type InterfacePreferences,
 } from "../../src/preferences";
 
-const LeadTimeView = lazy(() => import("../LeadTimeView"));
-const defaultSearchPostals = ["01001000"];
 const FreightMap = lazy(() => import("../FreightMap"));
 const AnalysisReports = lazy(() => import("../AnalysisReports"));
 const viewLoading = <div className="freight-map__empty" role="status" aria-label="Carregando"><OrbitingSpheres size={24} /></div>;
@@ -121,7 +111,6 @@ const navigation = [
   { tab: 0, label: "Ofertas", icon: PackageSearch },
   { tab: 1, label: "Catálogo", icon: Grid2X2 },
   { tab: 2, label: "Analytics", icon: BarChart3 },
-  { tab: 4, label: "Lead Time", icon: Truck },
   { tab: 3, label: "Database", icon: FileSpreadsheet },
 ];
 
@@ -139,6 +128,8 @@ type AdminEditorTab = "access" | "profile";
 
 const defaultCrawlerControl: CrawlerControlSettings = {
   default_mode: "quick",
+  priority_skus: [],
+  priority_stores: [],
   api_with_scraping: true,
   external_discovery_fallback: true,
   playwright_product_fallback: true,
@@ -203,6 +194,7 @@ const extractionJobTitle = (job: ExtractionJob) => {
 type ScheduledExtractionSettings = {
   enabled: boolean;
   onlyStale: boolean;
+  followExecution?: boolean;
   time: string;
   endTime: string;
   days: number[];
@@ -314,7 +306,7 @@ const parseApiDateTime = (value: string) =>
   new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);
 
 const dateTimeFormat = (month: "short" | "2-digit") => new Intl.DateTimeFormat("pt-BR", {
-  day: "2-digit", month, year: "2-digit", hour: "2-digit", minute: "2-digit",
+  timeZone: "Etc/GMT+3", day: "2-digit", month, year: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 const fullDateTime = dateTimeFormat("short");
 const compactDateTime = dateTimeFormat("2-digit");
@@ -369,7 +361,7 @@ export const HeroSection = () => {
   const [administrationOpen, setAdministrationOpen] = useState(false);
   const [adminEditorOpen, setAdminEditorOpen] = useState(false);
   const [skuSelectorOpen, setSkuSelectorOpen] = useState(false);
-  const [skuSelectorTarget, setSkuSelectorTarget] = useState<"search" | "extraction">("search");
+  const [skuSelectorTarget, setSkuSelectorTarget] = useState<"search" | "extraction" | "priority">("search");
   const [accountOpen, setAccountOpen] = useState(false);
   const [loginUser, setLoginUser] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
@@ -409,33 +401,12 @@ export const HeroSection = () => {
   const [scheduleSaving, setScheduleSaving] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [interfacePreferences, setInterfacePreferences] = useState<InterfacePreferences>(getInterfacePreferences);
-  const [integrationProviders, setIntegrationProviders] = useState<IntegrationProviderSettings[]>([]);
-  const [activeIntegrationProvider, setActiveIntegrationProvider] = useState<string | null>(null);
-  const [integrationKeys, setIntegrationKeys] = useState<Record<string, string>>({});
-  const [integrationsLoading, setIntegrationsLoading] = useState(false);
-  const [integrationsSaving, setIntegrationsSaving] = useState(false);
-  const [integrationsError, setIntegrationsError] = useState("");
+  const [activeIntegrationProvider, setActiveIntegrationProvider] = useState<"mercado_livre" | "shopee">("mercado_livre");
   const [skuInput, setSkuInput] = useState("");
   const [extractionMode, setExtractionMode] = useState<ExtractionMode>("quick");
   const [crawlerControl, setCrawlerControl] = useState<CrawlerControlSettings>(defaultCrawlerControl);
-  const [crawlerSources, setCrawlerSources] = useState<ProductSourceItem[]>([]);
-  const [crawlerSourcesHistoryOpen, setCrawlerSourcesHistoryOpen] = useState(false);
-  const [sourcePage, setSourcePage] = useState(1);
-  const [sourcePageSize, setSourcePageSize] = useState(() => Math.max(1, Math.floor((Math.min(710, window.innerHeight - 48) - 190) / 42)));
-  useEffect(() => {
-    const resize = () => { setSourcePageSize(Math.max(1, Math.floor((Math.min(710, window.innerHeight - 48) - 190) / 42))); setSourcePage(1); };
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
-  const [sourceTotal, setSourceTotal] = useState(0);
-  const [sourceLoading, setSourceLoading] = useState(false);
-  const [sourceError, setSourceError] = useState("");
-  const [sourceRevision, setSourceRevision] = useState(0);
-  const [crawlerActiveCount, setCrawlerActiveCount] = useState(0);
-  const [crawlerInvalidCount, setCrawlerInvalidCount] = useState(0);
   const [crawlerControlLoading, setCrawlerControlLoading] = useState(false);
   const [crawlerControlSaving, setCrawlerControlSaving] = useState(false);
-  const [rediscoveringSku, setRediscoveringSku] = useState<string | null>(null);
   const [skuStatusItems, setSkuStatusItems] = useState<SkuStatusItem[]>([]);
   const skuStatusRequest = useRef<AbortController | null>(null);
   const [latestExtractionAt, setLatestExtractionAt] = useState<string | null>(null);
@@ -449,6 +420,11 @@ export const HeroSection = () => {
   const [extractionStores,setExtractionStores]=useState<string[]>([]);
   const [extractionSellers,setExtractionSellers]=useState<SellerSelection>({});
   const [exportFrom,setExportFrom]=useState("");
+  const [exportDialog, setExportDialog] = useState(false);
+  const [exportSections, setExportSections] = useState(["database", "offers", "analytics", "lead_time", "history"]);
+  const [executionCluster, setExecutionCluster] = useState("");
+  const [executionClusters, setExecutionClusters] = useState<string[]>([]);
+  const [followExecutionSaved, setFollowExecutionSaved] = useState(false);
   const [exportTo,setExportTo]=useState("");
   const [searchPostals,setSearchPostals]=useState<string[]>([]);
   const [postalDialogOpen,setPostalDialogOpen]=useState(false);
@@ -463,17 +439,22 @@ export const HeroSection = () => {
   const extractionHasActiveJob=Boolean(activeExtractionJob&&isExtractionJobActive(activeExtractionJob));
   const extractionDialogMessage = activeExtractionJob?.message?.replace(/;\s*CEP\s*\d{5}-?\d{3}\s*$/i, "");
   const [accessActionBusy, setAccessActionBusy] = useState<string | null>(null);
-  const [accessActionMessage, setAccessActionMessage] = useState("");
+  const [accessFeedback, setAccessFeedback] = useState<{ jobId: string; store: string; message: string } | null>(null);
+  const accessActionMessage = accessFeedback?.jobId === activeExtractionJob?.id &&
+    activeExtractionJob?.waiting_access?.some(entry => entry.store === accessFeedback?.store && entry.status === "waiting")
+    ? accessFeedback?.message ?? "" : "";
+  useEffect(() => {
+    if (!accessFeedback) return;
+    const timer = window.setTimeout(() => setAccessFeedback(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [accessFeedback]);
   const [extractionConnectionLost, setExtractionConnectionLost] = useState(false);
   const [cancelRequest, setCancelRequest] = useState<{ jobId: string; pending: boolean; error?: string } | null>(null);
   const [extractionError, setExtractionError] = useState("");
-  const [skuImporting, setSkuImporting] = useState(false);
-  const [skuImportSummary, setSkuImportSummary] = useState<SkuImportResponse | null>(null);
   const [refreshingSku, setRefreshingSku] = useState<string | null>(null);
   const [refreshingAllSkus, setRefreshingAllSkus] = useState(false);
   const [selectedSearchSkus, setSelectedSearchSkus] = useState<string[]>([]);
   const accountRef = useRef<HTMLDivElement>(null);
-  const skuFileInputRef = useRef<HTMLInputElement>(null);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
   const avatarDragRef = useRef<{ pointerId: number; clientX: number; clientY: number; x: number; y: number } | null>(null);
   const themeTransitionTimerRef = useRef<number | null>(null);
@@ -483,11 +464,12 @@ export const HeroSection = () => {
     comparisonRows,
     loading,
     lastQuery,
+    databaseSearch,
     searchCleared,
     searchError,
     setProductName,
     handleSearch,
-  } = useHeroSection(searchPostals.length ? searchPostals : defaultSearchPostals);
+  } = useHeroSection(searchPostals);
 
   useEffect(() => {
     legacyStorageKeys("auth-user").forEach((key) => window.localStorage.removeItem(key));
@@ -560,8 +542,7 @@ export const HeroSection = () => {
   const submitSearch = (event?: FormEvent) => {
     event?.preventDefault();
     if (loading || !productName.trim()) return;
-    if (activeTab === 4) return;
-    if (activeTab !== 2) setActiveTab(0);
+    if (activeTab !== 2 && activeTab !== 3) setActiveTab(0);
     setSidebarOpen(false);
     void handleSearch(
       selectedSearchSkus,
@@ -732,15 +713,6 @@ export const HeroSection = () => {
       setLatestExtractionAt(last_extraction_at ?? null);
       setCrawlerControl(settings);
       setExtractionMode(settings.default_mode);
-      if (hasFullAccess(resolvedUserRole(currentUser))) {
-        const sourceResponse = await fetch(`${getApiBaseUrl()}/products/sources?page=1&page_size=1`, {
-          headers: authorizedHeaders(),
-        });
-        if (!sourceResponse.ok) throw new Error("Falha ao carregar as fontes recentes.");
-        const sources = await sourceResponse.json() as ProductSourceResponse;
-        setCrawlerActiveCount(sources.active_count || 0);
-        setCrawlerInvalidCount(sources.invalid_count || 0);
-      }
     } catch (error) {
       setExtractionError(error instanceof Error ? error.message : "Falha ao carregar o motor de coleta.");
     } finally {
@@ -779,102 +751,6 @@ export const HeroSection = () => {
     }
   };
 
-  const rediscoverSourceSku = async (sku: string) => {
-    if (extractionRunning || rediscoveringSku) return;
-    setRediscoveringSku(sku);
-    setExtractionError("");
-    try {
-      const response = await fetch(
-        `${getApiBaseUrl()}/products/sources/${encodeURIComponent(sku)}/rediscover`,
-        { method: "POST", headers: authorizedHeaders() },
-      );
-      const data = await response.json().catch(() => null) as ExtractionJob | { detail?: string } | null;
-      if (!response.ok || !data || !("id" in data)) {
-        throw new Error(apiErrorMessage(data, "Não foi possível redescobrir o SKU."));
-      }
-      setActiveExtractionJob(data);
-      setExtractionRunning(true);
-      window.localStorage.setItem(extractionJobStorageKey, data.id);
-    } catch (error) {
-      setExtractionError(error instanceof Error ? error.message : "Não foi possível redescobrir o SKU.");
-    } finally {
-      setRediscoveringSku(null);
-    }
-  };
-
-  const loadIntegrationSettings = async () => {
-    if (!hasFullAccess(resolvedUserRole(currentUser))) return;
-    setIntegrationsLoading(true);
-    setIntegrationsError("");
-    try {
-      const response = await fetch(`${getApiBaseUrl()}/integrations`, {
-        headers: authorizedHeaders(),
-      });
-      const data = await response.json().catch(() => null) as IntegrationSettingsResponse | { detail?: string } | null;
-      if (!response.ok || !data || !("items" in data)) {
-        throw new Error(apiErrorMessage(data, "Não foi possível carregar as integrações."));
-      }
-      setIntegrationProviders(data.items);
-      setActiveIntegrationProvider((currentProvider) => (
-        currentProvider === "shopee" || data.items.some((provider) => provider.provider === currentProvider)
-          ? currentProvider
-          : data.items[0]?.provider || null
-      ));
-      setIntegrationKeys({});
-    } catch (error) {
-      setIntegrationsError(error instanceof Error ? error.message : "Não foi possível carregar as integrações.");
-    } finally {
-      setIntegrationsLoading(false);
-    }
-  };
-
-  const updateIntegrationProvider = (
-    provider: IntegrationProviderSettings["provider"],
-    changes: Partial<IntegrationProviderSettings>,
-  ) => {
-    setIntegrationProviders((currentProviders) => currentProviders.map((currentProvider) => (
-      currentProvider.provider === provider
-        ? { ...currentProvider, ...changes }
-        : currentProvider
-    )));
-  };
-
-  const saveIntegrationSettings = async () => {
-    if (integrationsSaving) return;
-    setIntegrationsSaving(true);
-    setIntegrationsError("");
-    try {
-      const updatedProviders: IntegrationProviderSettings[] = [];
-      for (const provider of integrationProviders) {
-        const apiKey = integrationKeys[provider.provider]?.trim();
-        const response = await fetch(`${getApiBaseUrl()}/integrations/${provider.provider}`, {
-          method: "PUT",
-          headers: authorizedHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            enabled: provider.enabled,
-            usage_mode: provider.usage_mode,
-            max_results: provider.max_results,
-            zone: provider.zone,
-            actor_id: provider.actor_id,
-            login: provider.login,
-            ...(apiKey ? { api_key: apiKey } : {}),
-          }),
-        });
-        const data = await response.json().catch(() => null) as IntegrationProviderSettings | { detail?: string } | null;
-        if (!response.ok || !data || !("provider" in data)) {
-          throw new Error(apiErrorMessage(data, `Não foi possível salvar ${provider.label}.`));
-        }
-        updatedProviders.push(data);
-      }
-      setIntegrationProviders(updatedProviders);
-      setIntegrationKeys({});
-    } catch (error) {
-      setIntegrationsError(error instanceof Error ? error.message : "Não foi possível salvar as integrações.");
-    } finally {
-      setIntegrationsSaving(false);
-    }
-  };
-
   const openSettings = () => {
     setAccountOpen(false);
     setSidebarOpen(false);
@@ -887,7 +763,6 @@ export const HeroSection = () => {
     setAccountOpen(false);
     setSidebarOpen(false);
     setIntegrationsOpen(true);
-    void loadIntegrationSettings();
   };
 
   const openExtractions = () => {
@@ -895,19 +770,31 @@ export const HeroSection = () => {
     setAccountOpen(false);
     setSidebarOpen(false);
     setExtractionError("");
-    setSkuImportSummary(null);
     setSkuDatabaseFilter("");
     setExtractionTab("extract");
     setExtractionsOpen(true);
     void loadCrawlerControl();
+    void fetch(`${getApiBaseUrl()}/products/extraction-clusters`, { headers: authorizedHeaders() })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (data) setExecutionClusters(data.items); }).catch(() => undefined);
     void fetch(`${getApiBaseUrl()}/products/schedule`, { headers: authorizedHeaders() })
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
         if (!data) return;
+        const filters = data.execution_filters;
+        setFollowExecutionSaved(Boolean(filters));
+        if (filters) {
+          setSkuInput(filters.skus.join("\n"));
+          setExtractionPostals(filters.postal_codes.join("\n"));
+          setExtractionStores(filters.stores);
+          setExtractionSellers(filters.sellers);
+          setExecutionCluster(filters.cluster || "");
+        }
         setScheduleSettings((currentSettings) => ({
           ...currentSettings,
           enabled: Boolean(data.enabled),
           onlyStale: Boolean(data.only_stale),
+          followExecution: Boolean(filters),
           time: typeof data.start_time === "string" ? data.start_time : currentSettings.time,
           endTime: typeof data.end_time === "string" ? data.end_time : currentSettings.endTime,
           days: Array.isArray(data.days) && data.days.length ? data.days : currentSettings.days,
@@ -1209,6 +1096,27 @@ export const HeroSection = () => {
     });
   };
 
+  const executionFilters = useMemo(() => ({
+    skus: parseSkuInput(skuInput),
+    postal_codes: [...new Set(extractionPostals.split(/[\s,;]+/).filter(Boolean))],
+    stores: extractionStores,
+    sellers: Object.fromEntries(Object.entries(extractionSellers).filter(([store]) => !extractionStores.length || extractionStores.includes(store))),
+    cluster: executionCluster || null,
+  }), [skuInput, extractionPostals, extractionStores, extractionSellers, executionCluster]);
+
+  useEffect(() => {
+    if (!followExecutionSaved || !currentUser?.id || executionFilters.postal_codes.some(cep => !/^\d{5}-?\d{3}$/.test(cep))) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch(`${getApiBaseUrl()}/products/schedule/execution`, {
+        method: "PUT", signal: controller.signal, headers: authorizedHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(executionFilters),
+      }).then(response => { if (!response.ok) throw new Error(); })
+        .catch(() => { if (!controller.signal.aborted) setScheduleError("Não foi possível sincronizar os filtros da execução."); });
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [executionFilters, currentUser?.id, followExecutionSaved]);
+
   const saveSchedule = async () => {
     if (scheduleSaving) return;
     setScheduleSaving(true);
@@ -1224,11 +1132,13 @@ export const HeroSection = () => {
           days: scheduleSettings.days,
           repeat_every_hours: scheduleSettings.repeatEveryHours,
           only_stale: scheduleSettings.onlyStale,
+          execution_filters: scheduleSettings.followExecution ? executionFilters : null,
           force_refresh: true,
           postal_code: "01001000",
         }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setFollowExecutionSaved(Boolean(scheduleSettings.followExecution));
     } catch (error) {
       console.error("Erro ao salvar programação:", error);
       setScheduleError("Não foi possível salvar o agendamento. Tente novamente.");
@@ -1246,8 +1156,8 @@ export const HeroSection = () => {
       return;
     }
 
-    if (!skus.length) {
-      setExtractionError("Informe ao menos um SKU.");
+    if (!skus.length && !executionCluster) {
+      setExtractionError("Informe um SKU ou escolha um cluster.");
       return;
     }
 
@@ -1265,10 +1175,7 @@ export const HeroSection = () => {
         method: "POST",
         headers: authorizedHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
-          skus,
-          postal_codes: postals,
-          stores: extractionStores,
-          sellers: Object.fromEntries(Object.entries(extractionSellers).filter(([store]) => !extractionStores.length || extractionStores.includes(store))),
+          ...executionFilters,
           force_refresh: true,
           refresh_if_stale: false,
           postal_code: "01001000",
@@ -1289,41 +1196,6 @@ export const HeroSection = () => {
       setExtractionRunning(false);
       setExtractionProgress("");
     }
-  };
-
-  const importSkuFile = async (file?: File) => {
-    if (!file || skuImporting) return;
-    setSkuImporting(true);
-    setExtractionError("");
-    setSkuImportSummary(null);
-
-    try {
-      const body = new FormData();
-      body.append("file", file);
-      const response = await fetch(`${getApiBaseUrl()}/products/import/skus`, {
-        method: "POST",
-        headers: authorizedHeaders(),
-        body,
-      });
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.detail || `HTTP ${response.status}`);
-      }
-
-      const data = (await response.json()) as SkuImportResponse;
-      setSkuImportSummary(data);
-      setSkuInput(data.skus.join("\n"));
-      await loadSkuStatus();
-    } catch (error) {
-      setExtractionError(error instanceof Error ? error.message : "Falha ao importar a planilha.");
-    } finally {
-      setSkuImporting(false);
-      if (skuFileInputRef.current) skuFileInputRef.current.value = "";
-    }
-  };
-
-  const downloadSkuTemplate = () => {
-    window.open(`${getApiBaseUrl()}/products/import/skus/template`, "_blank", "noopener,noreferrer");
   };
 
   const refreshSingleSku = async (sku: string) => {
@@ -1423,7 +1295,8 @@ export const HeroSection = () => {
     if (activeExtractionJob) params.set("job_id",activeExtractionJob.id);
     if (exportFrom) params.set("date_from",exportFrom);
     if (exportTo) params.set("date_to",exportTo);
-    try { await downloadExcel(`${getApiBaseUrl()}/analysis/export/all?${params}`, "nevetracker-visoes-completas.xlsx", authorizedHeaders(), 600_000); }
+    exportSections.forEach(section => params.append("section", section));
+    try { await downloadExcel(`${getApiBaseUrl()}/analysis/export/all?${params}`, "nevetracker-visoes-completas.xlsx", authorizedHeaders(), 600_000); setExportDialog(false); }
     catch (reason) { setExtractionError(reason instanceof Error ? reason.message : "Falha ao exportar."); }
     finally { setExportingComplete(false); }
   };
@@ -1453,20 +1326,23 @@ export const HeroSection = () => {
 
   const resolveExtractionAccess = async (store: string, action: "open" | "confirm") => {
     if (!activeExtractionJob || activeExtractionJob.owner_user_id !== currentUser?.id) return;
-    setAccessActionBusy(store); setAccessActionMessage("");
+    const jobId = activeExtractionJob.id;
+    setAccessActionBusy(store); setAccessFeedback(null);
     try {
       const response = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${activeExtractionJob.id}/access/${store}/${action}`, { method: "POST", headers: authorizedHeaders() });
       const data = await response.json() as { status?: string; message?: string; detail?: string };
       if (!response.ok) throw new Error(data.detail || "Não foi possível verificar o acesso.");
-      setAccessActionMessage(store === "shopee" && data.status === "opening" ? "" : data.message || "Verificando acesso na loja.");
-    } catch (reason) { setAccessActionMessage(reason instanceof Error ? reason.message : "Falha ao verificar acesso."); }
+      if (data.message) setAccessFeedback({ jobId, store, message: data.message });
+    } catch (reason) { setAccessFeedback({ jobId, store, message: reason instanceof Error ? reason.message : "Falha ao verificar acesso." }); }
     finally { setAccessActionBusy(null); }
   };
 
   const canCancelActiveExtraction = Boolean(currentUser && activeExtractionJob &&
     (activeExtractionJob.owner_user_id === currentUser.id || hasFullAccess(resolvedUserRole(currentUser))));
   const currentCancelRequest = cancelRequest?.jobId === activeExtractionJob?.id ? cancelRequest : null;
+  const finishedJobId = useRef<string | null>(null);
   const finishExtraction = useCallback((job: ExtractionJob) => {
+    finishedJobId.current = job.id;
     setActiveExtractionJob(job);
     setExtractionRunning(false);
     setExtractionConnectionLost(false);
@@ -1530,7 +1406,9 @@ export const HeroSection = () => {
           if (storedResponse.ok) job = await storedResponse.json() as ExtractionJob;
         }
         if (disposed) return;
-        if (!job) {retryTimer=window.setTimeout(()=>void restoreJob(),5000);return;}
+        if (!job || (job.id === finishedJobId.current && isExtractionJobActive(job))) {
+          retryTimer=window.setTimeout(()=>void restoreJob(),5000);return;
+        }
         if (job.status === "paused" && !job.cancel_requested && job.owner_user_id === currentUser.id) {
           const resumed = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${job.id}/resume`, { method: "POST", headers: authorizedHeaders() });
           if (!resumed.ok) throw new Error("Não foi possível retomar a extração pausada.");
@@ -1579,7 +1457,7 @@ export const HeroSection = () => {
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         let job = await response.json() as ExtractionJob;
-        if (disposed) return;
+        if (disposed || finishedJobId.current === job.id) return;
         setExtractionConnectionLost(false);
         setExtractionError("");
 
@@ -1628,13 +1506,18 @@ export const HeroSection = () => {
     };
   }, [activeExtractionJob?.id, activeExtractionJob?.status, activeExtractionJob?.cancel_requested, currentUser?.id, currentUser?.role, finishExtraction]);
 
-  const openSkuSelector = (target: "search" | "extraction" = "search") => {
+  const openSkuSelector = (target: "search" | "extraction" | "priority" = "search") => {
     setSidebarOpen(false);
     setSkuSelectorTarget(target);
     setSkuSelectorOpen(true);
   };
 
   const searchSelectedSkus = (skus: string[]) => {
+    if (skuSelectorTarget === "priority") {
+      setCrawlerControl(current => ({ ...current, priority_skus: skus }));
+      setSkuSelectorOpen(false);
+      return;
+    }
     if (skuSelectorTarget === "extraction") {
       setSkuInput(skus.join("\n"));
       setExtractionError("");
@@ -1647,23 +1530,19 @@ export const HeroSection = () => {
     setSelectedSearchSkus(skus);
     setProductName(label);
     setSkuSelectorOpen(false);
-    if (activeTab === 4) {
-      setSidebarOpen(false);
-      return;
-    }
-    if (activeTab !== 2) setActiveTab(0);
+    if (activeTab !== 2 && activeTab !== 3) setActiveTab(0);
     setSidebarOpen(false);
     void handleSearch(skus, label);
   };
 
   useEffect(() => {
-    if (!currentUser && [2, 3, 4].includes(activeTab)) setActiveTab(0);
+    if (!currentUser && [2, 3].includes(activeTab)) setActiveTab(0);
     if (!hasFullAccess(resolvedUserRole(currentUser)) && ["metadata", "database", "control"].includes(extractionTab)) setExtractionTab("extract");
   }, [currentUser?.id, currentUser?.role, activeTab, extractionTab]);
 
   const switchTab = (index: number) => {
     setSelectedAnalyticsRow(null);
-    setActiveTab(!currentUser && [2, 3, 4].includes(index) ? 0 : index);
+    setActiveTab(!currentUser && [2, 3].includes(index) ? 0 : index);
     setSidebarOpen(false);
     if (sidebarOpen) setAnalyticsMenuOpen(false);
   };
@@ -1718,19 +1597,6 @@ export const HeroSection = () => {
   const scheduleSummary = getScheduleSummary(scheduleSettings);
   const currentUserRole = resolvedUserRole(currentUser);
   const canUseExtractions = Boolean(currentUser && currentUserRole !== "viewer");
-  useEffect(() => {
-    if (!extractionsOpen || !crawlerSourcesHistoryOpen || !canUseExtractions) return;
-    const controller = new AbortController();
-    setSourceLoading(true);
-    setSourceError("");
-    const timer = window.setTimeout(() => { controller.abort(); setSourceError("Tempo esgotado ao carregar fontes. Tente atualizar."); setSourceLoading(false); }, 20_000);
-    fetch(`${getApiBaseUrl()}/products/sources?page=${sourcePage}&page_size=${sourcePageSize}`, { headers: authorizedHeaders(), signal: controller.signal })
-      .then(async (response) => { if (!response.ok) throw new Error("Falha ao carregar as fontes recentes."); return response.json() as Promise<ProductSourceResponse>; })
-      .then((result) => { if (controller.signal.aborted) return; setCrawlerSources(result.items); setSourceTotal(result.total); setSourcePage(result.page); setCrawlerActiveCount(result.active_count); setCrawlerInvalidCount(result.invalid_count); })
-      .catch((error: unknown) => { if (!controller.signal.aborted) setSourceError(error instanceof Error ? error.message : "Falha ao carregar fontes."); })
-      .finally(() => { window.clearTimeout(timer); if (!controller.signal.aborted) setSourceLoading(false); });
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [extractionsOpen, crawlerSourcesHistoryOpen, canUseExtractions, sourcePage, sourcePageSize, sourceRevision]);
   const canManageIntegrations = hasFullAccess(currentUserRole);
   const canManageUsers = Boolean(currentUser && currentUserRole !== "viewer");
   const canManageAdvancedExtraction = hasFullAccess(currentUserRole);
@@ -1751,18 +1617,9 @@ export const HeroSection = () => {
     user.id !== currentUser?.id &&
     (hasFullAccess(currentUserRole) || resolvedUserRole(user) === "viewer")
   );
-  const integrationGroups = [
-    { category: "discovery", title: "Descoberta de lojistas" },
-    { category: "store", title: "APIs por loja" },
-  ] as const;
-  const selectedIntegrationProvider = integrationProviders.find(
-    (provider) => provider.provider === activeIntegrationProvider,
-  ) || integrationProviders[0] || null;
-
   // Polling the extraction queue and editing dialogs should not repaint the results underneath.
   const signedIn = Boolean(currentUser);
   const workspace = useMemo(() => {
-    if (activeTab === 4) return <Suspense fallback={viewLoading}><LeadTimeView query={productName} selectedSkus={selectedSearchSkus} canRefresh={canUseExtractions} headers={authorizedHeaders} /></Suspense>;
     const refresh = () => void handleSearch(selectedSearchSkus, selectedSearchSkus.length ? `${selectedSearchSkus.length} SKUs selecionados` : undefined);
     const errorPanel = searchError && <div className="search-failure">
       <p role="alert">{searchError}</p>
@@ -1773,12 +1630,14 @@ export const HeroSection = () => {
       activeTab={activeTab}
       onTabChange={setActiveTab}
       analyticsMode={analyticsMode}
+      searchPostals={searchPostals}
       selectedRow={selectedAnalyticsRow}
       setSelectedRow={setSelectedAnalyticsRow}
       loading={loading}
       products={products}
       comparisonRows={comparisonRows}
       lastQuery={lastQuery}
+      databaseSearch={databaseSearch}
       searchCleared={searchCleared}
       searchFailure={errorPanel}
       isAuthenticated={signedIn}
@@ -1786,7 +1645,7 @@ export const HeroSection = () => {
       analyticsMap={signedIn ? (stores) => <Suspense fallback={viewLoading}><FreightMap query={productName} selectedSkus={selectedSearchSkus} sources={stores} canRefresh={canUseExtractions} headers={authorizedHeaders} /></Suspense> : undefined}
       analyticsReport={(mode, stores, brands, controls) => <Suspense fallback={viewLoading}><AnalysisReports mode={mode} query={productName} selectedSkus={selectedSearchSkus} sources={stores} brands={brands} {...controls} /></Suspense>}
     />;
-  }, [activeTab, analyticsMode, selectedAnalyticsRow, productName, selectedSearchSkus, canUseExtractions, handleSearch, searchError, loading, products, comparisonRows, lastQuery, searchCleared, signedIn]);
+  }, [activeTab, analyticsMode, selectedAnalyticsRow, productName, selectedSearchSkus, canUseExtractions, handleSearch, searchError, loading, products, comparisonRows, lastQuery, databaseSearch, searchCleared, signedIn, searchPostals]);
 
   return (
     <div className={`app-shell ${sidebarCollapsed ? "app-shell--sidebar-collapsed" : ""}`}>
@@ -1820,7 +1679,7 @@ export const HeroSection = () => {
         <div className="app-sidebar__content flex min-h-0 flex-1 flex-col px-3 py-5">
           <p className="sidebar-label">Workspace</p>
           <nav className="sidebar-nav mt-2" aria-label="Navegação principal">
-            {navigation.filter((item) => currentUser || ![2, 3, 4].includes(item.tab)).map((item) => {
+            {navigation.filter((item) => currentUser || ![2, 3].includes(item.tab)).map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.tab;
               if (item.tab === 2) return (
@@ -1950,16 +1809,6 @@ export const HeroSection = () => {
         <header className="app-header">
           <div className="header-search-group">
           <form onSubmit={submitSearch} className="header-search">
-            <button
-              type="button"
-              className={selectedSearchSkus.length ? "sku-select-trigger sku-select-trigger--active" : "sku-select-trigger"}
-              onClick={() => openSkuSelector("search")}
-              aria-label="Selecionar SKUs do banco local"
-              data-tooltip="Selecionar SKUs"
-            >
-              <SquareCheckBig size={17} />
-              {selectedSearchSkus.length > 0 && <span>{selectedSearchSkus.length}</span>}
-            </button>
             <input
               type="search"
               value={productName}
@@ -1986,6 +1835,15 @@ export const HeroSection = () => {
             )}
           </form>
 
+            <button
+              type="button"
+              className="icon-button"
+              onClick={() => openSkuSelector("search")}
+              aria-label="Selecionar SKUs do banco local"
+              data-tooltip="Selecionar SKUs"
+            >
+              <SkuSelectionIcon count={selectedSearchSkus.length} />
+            </button>
           {currentUser && <button type="button" className="icon-button" aria-label="Definir CEPs da pesquisa" data-tooltip="Definir CEPs" onClick={()=>setPostalDialogOpen(true)}><MapPin size={18}/>{searchPostals.length>0&&<span className="filter-count">{searchPostals.length}</span>}</button>}
           </div>
           <div className="header-actions" aria-hidden="true" />
@@ -2487,8 +2345,9 @@ export const HeroSection = () => {
 
       {skuSelectorOpen && (
         <SkuPickerDialog
-          initialSelection={skuSelectorTarget === "extraction" ? parseSkuInput(skuInput) : selectedSearchSkus}
-          action={skuSelectorTarget === "extraction" ? "Usar SKUs" : "Pesquisar"}
+          initialSelection={skuSelectorTarget === "priority" ? crawlerControl.priority_skus : skuSelectorTarget === "extraction" ? parseSkuInput(skuInput) : selectedSearchSkus}
+          action={skuSelectorTarget !== "search" ? "Usar SKUs" : "Pesquisar"}
+          allowEmpty={skuSelectorTarget === "priority"}
           actionBusy={skuSelectorTarget === "search" && loading}
           onApply={searchSelectedSkus}
           onDismiss={() => setSkuSelectorOpen(false)}
@@ -2590,177 +2449,20 @@ export const HeroSection = () => {
 
             <div className="modal-workspace integration-workspace">
               <nav className="modal-sidebar integration-sidebar" aria-label="Provedores de integração">
-                {integrationGroups.map((group) => {
-                  const providers = integrationProviders.filter((provider) => provider.category === group.category);
-                  if (!providers.length) return null;
-                  return (
-                    <div className="modal-sidebar__group" key={group.category}>
-                      <span>{group.title}</span>
-                      {providers.map((provider) => (
-                        <button
-                          type="button"
-                          key={provider.provider}
-                          className={activeIntegrationProvider === provider.provider ? "modal-sidebar__item modal-sidebar__item--active" : "modal-sidebar__item"}
-                          onClick={() => setActiveIntegrationProvider(provider.provider)}
-                        >
-                          <span>{provider.label}</span>
-                          {provider.enabled && provider.provider !== "mercado_livre" && <i className="status-dot status-dot--updated" aria-hidden="true" />}
-                        </button>
-                      ))}
-                      {group.category === "store" && <button type="button" className={activeIntegrationProvider === "shopee" ? "modal-sidebar__item modal-sidebar__item--active" : "modal-sidebar__item"} onClick={() => setActiveIntegrationProvider("shopee")}><span>Shopee</span></button>}
-                    </div>
-                  );
-                })}
+                <div className="modal-sidebar__group">
+                  <span>Contas das lojas</span>
+                  {(["mercado_livre", "shopee"] as const).map(store => (
+                    <button key={store} type="button" aria-pressed={activeIntegrationProvider === store}
+                      className={activeIntegrationProvider === store ? "modal-sidebar__item modal-sidebar__item--active" : "modal-sidebar__item"}
+                      onClick={() => setActiveIntegrationProvider(store)}>
+                      <span>{store === "shopee" ? "Shopee" : "Mercado Livre"}</span>
+                    </button>
+                  ))}
+                </div>
               </nav>
-
               <div className="modal-content-panel">
                 <div className="modal-content-scroll integration-modal-body">
-                  {integrationsLoading ? (
-                    <div className="integration-loading">
-                      <OrbitingSpheres size={17} className="animate-spin" />
-                      Carregando integrações
-                    </div>
-                  ) : activeIntegrationProvider === "shopee" || activeIntegrationProvider === "mercado_livre" ? (
-                    <BrowserAccountConnection key={activeIntegrationProvider} store={activeIntegrationProvider} />
-                  ) : selectedIntegrationProvider ? (() => {
-                    const provider = selectedIntegrationProvider;
-                    const quotaPercent = provider.quota.limit === null
-                      ? 100
-                      : Math.max(0, Math.min(100, Math.round(
-                        ((provider.quota.remaining || 0) / provider.quota.limit) * 100,
-                      )));
-                    const quotaLabel = provider.quota.limit === null
-                      ? "Sem limite"
-                      : provider.quota.hard_locked
-                        ? "Cota esgotada"
-                        : `${quotaPercent}% disponível`;
-                    const credentialLabel = provider.credential_label === "Access token"
-                      ? "Token"
-                      : ["API key", "API token", "API password"].includes(provider.credential_label)
-                        ? "API"
-                        : provider.credential_label;
-                    const extraField = provider.provider === "bright_data"
-                      ? { label: "Zona SERP", value: provider.zone || "", key: "zone" as const }
-                      : provider.provider === "apify"
-                        ? { label: "Actor ID", value: provider.actor_id || "", key: "actor_id" as const }
-                        : provider.provider === "dataforseo"
-                          ? { label: "Login", value: provider.login || "", key: "login" as const }
-                          : null;
-                    return (
-                      <div className={`integration-provider integration-provider--${provider.category}`}>
-                        <div className="integration-provider__head">
-                          <div>
-                            <div className="integration-provider__title">
-                              <strong>{provider.label}</strong>
-                              <a href={provider.credential_url} target="_blank" rel="noreferrer">
-                                Obter credencial
-                                <ExternalLink size={12} aria-hidden="true" />
-                              </a>
-                            </div>
-                          </div>
-                          <label className="schedule-toggle">
-                            <input type="checkbox" aria-label={`Usar ${provider.label}`} checked={provider.enabled} onChange={(event) => updateIntegrationProvider(provider.provider, { enabled: event.target.checked })} />
-                            <span className="schedule-toggle__track" aria-hidden="true"><span className="schedule-toggle__thumb" /></span>
-                          </label>
-                          {provider.provider !== "mercado_livre" && (
-                            <div
-                              className={`integration-quota-meter ${provider.quota.hard_locked ? "integration-quota-meter--locked" : ""}`}
-                              aria-label={quotaLabel}
-                            >
-                              <div className="integration-quota-meter__label">
-                                  <span>Cota</span>
-                                <strong>{quotaLabel}</strong>
-                              </div>
-                              <span className="integration-quota-meter__track" aria-hidden="true">
-                                <span style={{ width: `${quotaPercent}%` }} />
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="integration-config">
-                          <section className="integration-config-section">
-                            <div className="integration-config-section__head">
-                              <strong>Credenciais</strong>
-                              <span>Dados de acesso fornecidos pelo provedor</span>
-                            </div>
-                            <div className="integration-fields integration-fields--credentials">
-                              <label className="settings-field integration-field--key">
-                                <span>{credentialLabel}</span>
-                                <input
-                                  type="password"
-                                  autoComplete="off"
-                                  value={integrationKeys[provider.provider] || ""}
-                                  placeholder={provider.api_key_masked || ""}
-                                  onChange={(event) => setIntegrationKeys((currentKeys) => ({ ...currentKeys, [provider.provider]: event.target.value }))}
-                                />
-                              </label>
-                              {extraField && (
-                                <label className="settings-field integration-field--endpoint">
-                                  <span>{extraField.label}</span>
-                                  <input value={extraField.value} onChange={(event) => updateIntegrationProvider(provider.provider, { [extraField.key]: event.target.value })} />
-                                </label>
-                              )}
-                            </div>
-                          </section>
-
-                          {(provider.supports_usage_mode || provider.supports_limit) && (
-                            <section className="integration-config-section">
-                              <div className="integration-config-section__head">
-                                <strong>Comportamento</strong>
-                                <span>Regras de uso durante as extrações</span>
-                              </div>
-                              <div className="integration-fields integration-fields--behavior">
-                                {provider.supports_usage_mode && (
-                                  <label className="settings-field integration-field--mode">
-                                    <span>Função</span>
-                                    <StyledSelect
-                                      value={provider.usage_mode}
-                                      ariaLabel="Função"
-                                      options={[
-                                        { value: "fallback", label: "Completar lacunas" },
-                                        { value: "always", label: "Toda extração" },
-                                      ]}
-                                      onChange={(usageMode) => updateIntegrationProvider(provider.provider, {
-                                        usage_mode: usageMode as IntegrationProviderSettings["usage_mode"],
-                                      })}
-                                    />
-                                  </label>
-                                )}
-                                {provider.supports_limit && (
-                                  <label className="settings-field integration-field--limit">
-                                    <span>Quantidade de resultados</span>
-                                    <StyledSelect
-                                      value={provider.max_results}
-                                      ariaLabel="Quantidade de resultados"
-                                      options={(provider.provider === "mercado_livre"
-                                        ? [50, 100, 200, 300, 500]
-                                        : [10, 20, 30, 40, 50, 100]
-                                      ).map((limit) => ({ value: limit, label: String(limit) }))}
-                                      onChange={(maxResults) => updateIntegrationProvider(provider.provider, { max_results: maxResults })}
-                                    />
-                                  </label>
-                                )}
-                              </div>
-                            </section>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })() : null}
-                  {integrationsError && <p className="auth-error">{integrationsError}</p>}
-                </div>
-
-                <div className="modal-action-footer integration-modal-footer" hidden={activeIntegrationProvider === "shopee" || activeIntegrationProvider === "mercado_livre"}>
-              <button
-                type="button"
-                className="button-primary"
-                onClick={() => void saveIntegrationSettings()}
-                disabled={integrationsSaving || integrationsLoading || !integrationProviders.length}
-              >
-                {integrationsSaving && <OrbitingSpheres size={15} />}
-                Salvar
-              </button>
+                  <BrowserAccountConnection key={activeIntegrationProvider} store={activeIntegrationProvider} />
                 </div>
               </div>
             </div>
@@ -2772,7 +2474,7 @@ export const HeroSection = () => {
       {extractionsOpen && canUseExtractions && (
         <DialogBackdrop aria-label="Extrações"
           onDismiss={() => {
-          setCrawlerSourcesHistoryOpen(false);
+
           setExtractionsOpen(false);
         }}>
           <section
@@ -2786,7 +2488,7 @@ export const HeroSection = () => {
               {activeExtractionJob&&isExtractionJobActive(activeExtractionJob)&&<button
                 type="button" className="extraction-dialog-progress" aria-label="Ver andamento da extração"
                 data-tooltip={extractionDialogMessage || "Ver andamento da extração"}
-                onClick={()=>{setCrawlerSourcesHistoryOpen(false);setExtractionsOpen(false);}}
+                onClick={()=>{setExtractionsOpen(false);}}
               >
                 <OrbitingSpheres size={17} paused={activeExtractionJob.status === "paused"}/>
                 <span><strong>{extractionJobTitle(activeExtractionJob)}{activeExtractionJob.active_skus?.length ? ` · ${activeExtractionJob.active_skus.length} SKUs em execução` : ""}</strong><small>{extractionDialogMessage || activeExtractionJob.current_sku || "Preparando coleta"}</small></span>
@@ -2794,7 +2496,7 @@ export const HeroSection = () => {
               </button>}
 
               <button type="button" className="icon-only-button icon-button" onClick={() => {
-                setCrawlerSourcesHistoryOpen(false);
+
                 setExtractionsOpen(false);
               }} aria-label="Fechar">
                 <X size={17} />
@@ -2858,55 +2560,28 @@ export const HeroSection = () => {
             {extractionTab === "extract" ? (
               <div className="extraction-panel" role="tabpanel">
                 <form id="extraction-run-form" onSubmit={runExtractions} className="extraction-form extraction-form--fill">
-                  <div className="sku-import-block">
-                    <div className="sku-import-block__head">
-                      <div>
-                        <strong>Importar planilha</strong>
-                        <span>XLSX, XLSM ou CSV.</span>
-                      </div>
-                      <div className="extraction-import-actions">
-                        <DatePeriodSelect from={exportFrom} to={exportTo} onChange={(from,to) => {setExportFrom(from);setExportTo(to);}} compact ariaLabel="Data da extração para exportar" />
-                        <button type="button" className="icon-only-button icon-button" aria-label="Exportar dados" data-tooltip="Exportar dados" disabled={exportingComplete} onClick={() => void exportComplete()}>{exportingComplete ? <OrbitingSpheres size={17} /> : <FileSpreadsheet size={17} />}</button>
-                        <button type="button" className="icon-only-button icon-button extraction-template-button" aria-label="Baixar modelo" data-tooltip="Baixar modelo" onClick={downloadSkuTemplate}><FileDown size={17} /></button>
-                      </div>
-                    </div>
-                    <input
-                      ref={skuFileInputRef}
-                      type="file"
-                      className="sr-only"
-                      accept=".xlsx,.xlsm,.csv"
-                      onChange={(event) => void importSkuFile(event.target.files?.[0])}
-                    />
-                    <button
-                      type="button"
-                      className="sku-import-dropzone"
-                      disabled={skuImporting}
-                      onClick={() => skuFileInputRef.current?.click()}
-                      onDragOver={(event) => event.preventDefault()}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        void importSkuFile(event.dataTransfer.files?.[0]);
-                      }}
-                    >
-                      {skuImporting ? <OrbitingSpheres size={17} className="animate-spin" /> : <Upload size={17} />}
-                      <span>{skuImporting ? "Importando..." : "Selecionar ou arrastar arquivo"}</span>
-                    </button>
-                    {skuImportSummary && (
-                      <div className="sku-import-summary" role="status">
-                        <strong>{skuImportSummary.imported_count} SKUs importados</strong>
-                        <span>
-                          {skuImportSummary.created_count} novos · {skuImportSummary.updated_count} atualizados
-                          {skuImportSummary.skipped_count > 0 ? ` · ${skuImportSummary.skipped_count} ignorados` : ""}
-                        </span>
-                      </div>
-                    )}
+                  <div className="execution-export-action">
+                    <button type="button" className="icon-only-button icon-button" aria-label="Exportar dados" data-tooltip="Exportar dados" onClick={() => { setExtractionError(""); setExportDialog(true); }}><FileSpreadsheet size={17} /></button>
                   </div>
-
+                  <div className="extraction-targets">
+                    <div className="textarea-field">
+                      <span className="textarea-field__head"><strong>Lojas</strong></span>
+                      <ExtractionStoreSelect values={extractionStores} onChange={setExtractionStores} />
+                    </div>
+                    <div className="textarea-field">
+                      <span className="textarea-field__head"><strong>Lojistas</strong></span>
+                      <ExtractionSellerSelect stores={extractionStores} values={extractionSellers} onChange={setExtractionSellers} />
+                    </div>
+                    <div className="textarea-field">
+                      <span className="textarea-field__head"><strong>Cluster</strong></span>
+                      <StyledSelect ariaLabel="Cluster" value={executionCluster} onChange={setExecutionCluster}
+                        options={[{ value: "", label: "Todos os clusters" }, ...executionClusters.map(cluster => ({ value: cluster, label: cluster }))]} />
+                    </div>
+                  </div>
                   <div className="extraction-input-grid">
-                    <SpreadsheetInput label="Preenchimento manual" value={skuInput} onChange={(value) => { setSkuInput(value); setExtractionError(""); }} action={<div className="extraction-sheet-actions"><button type="button" className="icon-only-button icon-button" aria-label="Limpar SKUs" data-tooltip="Limpar preenchimento" onClick={() => { setSkuInput(""); setExtractionError(""); }}><ClearIcon /></button><button type="button" className="icon-only-button icon-button extraction-select-skus" aria-label="Selecionar SKUs" onClick={() => openSkuSelector("extraction")} data-tooltip="Selecionar SKUs do banco"><SquareCheckBig size={16} /></button></div>} />
+                    <SpreadsheetInput label="Preenchimento manual" value={skuInput} onChange={(value) => { setSkuInput(value); setExtractionError(""); }} action={<div className="extraction-sheet-actions"><button type="button" className="icon-only-button icon-button" aria-label="Limpar SKUs" data-tooltip="Limpar preenchimento" onClick={() => { setSkuInput(""); setExtractionError(""); }}><ClearIcon /></button><button type="button" className="icon-only-button icon-button extraction-select-skus" aria-label="Selecionar SKUs" onClick={() => openSkuSelector("extraction")} data-tooltip="Selecionar SKUs do banco"><SkuSelectionIcon count={executionFilters.skus.length} /></button></div>} />
                     <SpreadsheetInput label="CEPs" kind="postal" value={extractionPostals} onChange={setExtractionPostals} action={<button type="button" className="icon-only-button icon-button" aria-label="Limpar CEPs" data-tooltip="Limpar CEPs" onClick={() => setExtractionPostals("")}><ClearIcon /></button>} />
                   </div>
-                  <div className="extraction-targets"><div className="textarea-field"><span className="textarea-field__head"><strong>Lojas</strong></span><ExtractionStoreSelect values={extractionStores} onChange={setExtractionStores}/></div><div className="textarea-field"><span className="textarea-field__head"><strong>Lojistas</strong></span><ExtractionSellerSelect stores={extractionStores} values={extractionSellers} onChange={setExtractionSellers}/></div></div>
                 </form>
 
                 {extractionError && <p className="auth-error">{extractionError}</p>}
@@ -3018,6 +2693,7 @@ export const HeroSection = () => {
                     </label>
                   </div>
 
+                  <div className="schedule-options">
                   <div className="schedule-card__head schedule-stale-setting">
                     <span>Consultar apenas desatualizados</span>
                     <label className="schedule-toggle">
@@ -3026,6 +2702,14 @@ export const HeroSection = () => {
                     </label>
                   </div>
 
+                  <label className="schedule-card__head schedule-stale-setting">
+                    <span>Seguir filtragem da execução</span>
+                    <span className="schedule-toggle">
+                      <input type="checkbox" checked={Boolean(scheduleSettings.followExecution)} onChange={event => setScheduleSettings(current => ({ ...current, followExecution: event.target.checked }))} />
+                      <span className="schedule-toggle__track" aria-hidden="true"><span className="schedule-toggle__thumb" /></span>
+                    </span>
+                  </label>
+                  </div>
                 </div>
                 {scheduleError && <p role="alert" className="auth-error">{scheduleError}</p>}
               </div>
@@ -3065,7 +2749,7 @@ export const HeroSection = () => {
                       </div>
                       {canManageAdvancedExtraction && <>
                         <input ref={databaseImportRef} type="file" accept=".db,.sqlite,.sqlite3" hidden onChange={event=>void importDatabase(event)}/>
-                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Baixar banco completo" aria-label="Baixar banco completo" disabled={databaseTransferBusy} onClick={()=>void downloadDatabase()}>{databaseTransferBusy?<OrbitingSpheres size={15} className="animate-spin"/>:<Download size={15}/>}</button>
+                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Baixar banco completo, incluindo usuários" aria-label="Baixar banco completo" disabled={databaseTransferBusy} onClick={()=>void downloadDatabase()}>{databaseTransferBusy?<OrbitingSpheres size={15} className="animate-spin"/>:<Download size={15}/>}</button>
                         <button type="button" className="icon-only-button button-secondary" data-tooltip="Importar banco completo" aria-label="Importar banco completo" disabled={databaseTransferBusy||extractionRunning||(activeExtractionJob!==null&&isExtractionJobActive(activeExtractionJob))} onClick={()=>databaseImportRef.current?.click()}><Upload size={15}/></button>
                       </>}
                       <button
@@ -3079,8 +2763,8 @@ export const HeroSection = () => {
                       </button>
                     </div>
                   </div>
-                  <RowAlignedFrame loading={databaseLoading} rowCount={databaseItems.length}>
-                  <div className={normalizedSkuDatabaseFilter
+                  <div className="sku-database-frame">
+                  <div ref={scrollbarInset} className={normalizedSkuDatabaseFilter
                     ? "sku-database-table sku-database-table--filtered"
                     : "sku-database-table"}
                   >
@@ -3137,40 +2821,18 @@ export const HeroSection = () => {
                     </div>
                   </div>
                   <PaginationFooter page={databasePage} pageSize={50} total={databaseTotal} onPageChange={setDatabasePage}/>
-                  </RowAlignedFrame>
+                  </div>
                 </div>
                 {extractionError && <p className="auth-error">{extractionError}</p>}
               </div>
             ) : (
               <div className="extraction-panel" role="tabpanel">
                 <div className="crawler-control">
-                  <div className="crawler-stats" aria-label="Saúde das fontes">
-                    <div className="crawler-stat crawler-stat--sources">
-                      <span>Fontes ativas</span>
-                      <strong>{crawlerActiveCount}</strong>
-                      <button
-                        type="button"
-                        className="icon-only-button crawler-stat__info"
-                        onClick={() => {
-                          setSourcePage(1);
-                          setCrawlerSourcesHistoryOpen(true);
-                        }}
-                        aria-label="Ver fontes recentes"
-                        data-tooltip="Ver fontes recentes"
-                      >
-                        <Info size={14} />
-                      </button>
-                    </div>
-                    <div className="crawler-stat">
-                      <span>Inválidas</span>
-                      <strong>{crawlerInvalidCount}</strong>
-                    </div>
-                    <div className="crawler-stat crawler-stat--date">
-                      <span>Última execução</span>
-                      <strong data-tooltip={latestExtractionAt ? formatDateTime(latestExtractionAt) : "Sem execução"}>
-                        {formatCompactDateTime(latestExtractionAt)}
-                      </strong>
-                    </div>
+                  <div className="crawler-stat crawler-stat--date">
+                    <span>Última execução</span>
+                    <strong data-tooltip={latestExtractionAt ? formatDateTime(latestExtractionAt) : "Sem execução"}>
+                      {formatCompactDateTime(latestExtractionAt)}
+                    </strong>
                   </div>
 
                   <div className="crawler-control-grid">
@@ -3189,6 +2851,12 @@ export const HeroSection = () => {
                         }))}
                       />
                     </label>
+                    {crawlerControl.default_mode === "precise" && <div className="settings-field">
+                      <span>Priorização</span>
+                      <ExtractionStoreSelect priority values={crawlerControl.priority_stores}
+                        onChange={priority_stores => setCrawlerControl(current => ({ ...current, priority_stores }))}
+                        prioritySkus={crawlerControl.priority_skus.length} onSelectSkus={() => openSkuSelector("priority")} />
+                    </div>}
                     <label className="settings-field">
                       <span>Requisições por loja</span>
                       <StyledSelect
@@ -3291,83 +2959,29 @@ export const HeroSection = () => {
         </DialogBackdrop>
       )}
 
-      {extractionsOpen && crawlerSourcesHistoryOpen && canUseExtractions && (
-        <DialogBackdrop aria-labelledby="source-history-title" className="dialog-backdrop dialog-backdrop--nested" onDismiss={() => setCrawlerSourcesHistoryOpen(false)}>
-          <section
-            className="workspace-dialog workspace-dialog--source-history"
-          >
-            <div className="dialog-header source-history-header">
-              <div className="dialog-heading">
-                <div>
-                  <h2 id="source-history-title">Fontes recentes</h2>
-                  <p>{sourceTotal} {sourceTotal === 1 ? "fonte registrada" : "fontes registradas"}</p>
-                </div>
-              </div>
-              <div className="source-history-header__actions">
-                <button
-                  type="button"
-                  className="icon-only-button icon-button"
-                  onClick={() => setSourceRevision((value) => value + 1)}
-                  disabled={sourceLoading}
-                  aria-label="Atualizar fontes"
-                  data-tooltip="Atualizar fontes"
-                >
-                  {sourceLoading
-                    ? <OrbitingSpheres size={15} className="animate-spin" />
-                    : <RefreshCw size={15} />}
-                </button>
-                <button
-                  type="button"
-                  className="icon-only-button icon-button"
-                  onClick={() => setCrawlerSourcesHistoryOpen(false)}
-                  aria-label="Fechar histórico"
-                >
-                  <X size={17} />
-                </button>
-              </div>
-            </div>
-
-            <div className="source-history-table">
-              <div className="source-history-row source-history-row--head" aria-hidden="true">
-                <span>Status</span>
-                <span>SKU</span>
-                <span>Loja</span>
-                <span>Lojista</span>
-                <span>Confiança</span>
-                <span>Ação</span>
-              </div>
-              <div className="source-history-list">
-                {sourceLoading ? <div className="source-history-empty" role="status" aria-label="Carregando fontes"><OrbitingSpheres size={24} /></div> : sourceError ? <p className="source-history-empty" role="alert">{sourceError}</p> : crawlerSources.length ? crawlerSources.map((source) => (
-                  <div key={source.id} className="source-history-row">
-                    <span className="source-history-status">
-                      {source.active ? "Ativa" : "Inválida"}
-                    </span>
-                    <strong data-tooltip={source.sku}>{source.sku}</strong>
-                    <span data-tooltip={source.store.replaceAll("_", " ")}>{source.store.replaceAll("_", " ")}</span>
-                    <span data-tooltip={source.seller || "Não informado"}>{source.seller || "-"}</span>
-                    <span>{Math.round(source.match_confidence * 100)}%</span>
-                    <button
-                      type="button"
-                      className="icon-only-button table-action"
-                      onClick={() => void rediscoverSourceSku(source.sku)}
-                      disabled={extractionRunning || Boolean(rediscoveringSku)}
-                      aria-label={`Redescobrir ${source.sku}`}
-                      data-tooltip="Redescobrir SKU"
-                    >
-                      {rediscoveringSku === source.sku
-                        ? <OrbitingSpheres size={14} className="animate-spin" />
-                        : <RefreshCw size={14} />}
-                    </button>
-                  </div>
-                )) : (
-                  <p className="source-history-empty">As fontes aparecerão após a primeira extração precisa.</p>
-                )}
-              </div>
-            </div>
-            <PaginationFooter page={sourcePage} pageSize={sourcePageSize} total={sourceTotal} onPageChange={setSourcePage} />
-          </section>
-        </DialogBackdrop>
-      )}
+      {extractionsOpen && exportDialog && <DialogBackdrop aria-label="Exportar dados" onDismiss={() => { if (!exportingComplete) setExportDialog(false); }}>
+        <div className="workspace-dialog export-data-dialog">
+          <h2>Exportar dados</h2>
+          <DatePeriodSelect from={exportFrom} to={exportTo} allowAll ariaLabel="Período da exportação" onChange={(from, to) => { setExportFrom(from); setExportTo(to); }} />
+          <div className="export-data-sections">{[
+            ["database", "Database"], ["offers", "Ofertas"], ["analytics", "Analytics"],
+            ["lead_time", "Prazos e frete por estado"], ["history", "Histórico de preços"],
+          ].map(([key, label]) => <label key={key} className="crawler-toggle-row">
+            <span>{label}</span>
+            <span className="schedule-toggle">
+              <input type="checkbox" role="switch" checked={exportSections.includes(key)} onChange={() => setExportSections(current => current.includes(key) ? current.filter(value => value !== key) : [...current, key])} />
+              <span className="schedule-toggle__track" aria-hidden="true"><span className="schedule-toggle__thumb" /></span>
+            </span>
+          </label>)}</div>
+          {extractionError && <p className="auth-error" role="alert">{extractionError}</p>}
+          <div className="export-data-actions">
+            <button type="button" className="button-secondary" disabled={exportingComplete} onClick={() => setExportDialog(false)}>Fechar</button>
+            <button type="button" className="button-primary" disabled={exportingComplete || !exportSections.length || !!(exportFrom && exportTo && exportFrom > exportTo)} onClick={() => void exportComplete()}>
+              {exportingComplete ? "Exportando…" : "Exportar"}
+            </button>
+          </div>
+        </div>
+      </DialogBackdrop>}
     </div>
   );
 };

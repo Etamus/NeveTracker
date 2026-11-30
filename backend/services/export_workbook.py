@@ -9,7 +9,8 @@ from services.analytics_export import export_value
 
 
 class ExportWorkbook:
-    def __init__(self):
+    def __init__(self, sheet_names=None):
+        self.sheet_names = sheet_names
         self.output = BytesIO()
         self.writer = xlsxwriter.Workbook(self.output, {
             'constant_memory': True, 'strings_to_urls': False,
@@ -32,6 +33,8 @@ class ExportWorkbook:
         self.finish()
 
     def create_sheet(self, title):
+        if self.sheet_names is not None and title not in self.sheet_names:
+            return None
         sheet = ExportSheet(self, title)
         self.sheets.append(sheet)
         return sheet
@@ -88,7 +91,8 @@ class ExportSheet:
 
 
 def append(sheet, values):
-    sheet.append(values)
+    if sheet is not None:
+        sheet.append(values)
 
 
 def finish(book):

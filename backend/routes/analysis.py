@@ -1,5 +1,5 @@
 from datetime import date, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 import re
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -15,9 +15,10 @@ analysis_router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 @analysis_router.get('/export/all')
-def export_all(job_id: str | None = None, db: Session = Depends(get_db), date_from: date | None = None, date_to: date | None = None):
+def export_all(job_id: str | None = None, db: Session = Depends(get_db), date_from: date | None = None, date_to: date | None = None,
+               section: Annotated[list[Literal['database', 'offers', 'analytics', 'lead_time', 'history']] | None, Query()] = None):
     from services.complete_export import complete_workbook
-    return excel(complete_workbook(db,job_id,date_from=date_from,date_to=date_to),'nevetracker-visoes-completas.xlsx')
+    return excel(complete_workbook(db,job_id,date_from=date_from,date_to=date_to,sections=section),'nevetracker-visoes-completas.xlsx')
 
 
 def excel(stream, filename):

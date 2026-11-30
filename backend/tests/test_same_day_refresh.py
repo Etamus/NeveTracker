@@ -2,6 +2,8 @@ import copy
 import json
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 from sqlalchemy import create_engine
@@ -18,7 +20,10 @@ class SameDayRefreshTests(unittest.TestCase):
     def setUp(self):
         from tests.marketplace_fixture import isolate_marketplace_control
         isolate_marketplace_control(self)
-        self.engine=create_engine('sqlite://')
+        # Queue workers open their own connections to the same database.
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.engine = create_engine(f"sqlite:///{Path(directory.name, 'scheduler.db').as_posix()}")
         Base.metadata.create_all(self.engine)
         self.db=sessionmaker(bind=self.engine)()
         self.addCleanup(self.engine.dispose);self.addCleanup(self.db.close)
@@ -152,7 +157,7 @@ class SameDayRefreshTests(unittest.TestCase):
         heavy.assert_not_called();self.assertEqual(result['status'],'cached')
         self.assertEqual(len(result['_offers']),2)
         self.assertIn('sem alterações',result['message'])
-        self.assertEqual(shipping.call_args.args[2],[])
+        shipping.assert_not_called()
 
     def test_ordinary_quick_phase_passes_its_store_filter_to_actual_scraper_entrypoint(self):
         from routes.products import _search_sku_summary

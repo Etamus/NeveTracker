@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from functools import cached_property
 from urllib.parse import urljoin, urlparse
 
 from scrapy.http import HtmlResponse
@@ -93,7 +94,22 @@ def _installments(text, cash_price):
     }
 
 
-def parse_product_response(response, source, identity, profile, postal_code=None):
+class ProductPage:
+    """Read-only HTML-derived fields shared only within one downloaded response."""
+
+    def __init__(self, response):
+        self.response = response
+
+    @cached_property
+    def nodes(self):
+        return _jsonld_nodes(self.response)
+
+    @cached_property
+    def payment_text(self):
+        return payment_text(BeautifulSoup(self.response.text, "html.parser"))
+
+
+def parse_product_response(response, source, identity, profile, postal_code=None, *, page=None):
     page_title = _first(response, ("title::text",)) or ""
     if re.search(r"captcha|robot check|access denied|acesso negado|attention required", page_title, re.I):
         return {"status": "BLOCKED", "reason": "PDP retornou verificacao em vez do produto"}
@@ -101,7 +117,8 @@ def parse_product_response(response, source, identity, profile, postal_code=None
         (store["label"] for store in TARGET_STORES if store["key"] == source.store),
         source.store,
     )
-    nodes = _jsonld_nodes(response)
+    page = page or ProductPage(response)
+    nodes = page.nodes
     product, structured_match = select_product(nodes, identity)
     from services.manufacturer_pages import selected_product
     hydrated = selected_product(response, source, identity, store_label)
@@ -145,7 +162,6 @@ def parse_product_response(response, source, identity, profile, postal_code=None
     if not title:
         return {"status": "PARSER_ERROR", "reason": "PDP sem titulo ou preco", "match": match}
 
-    body_text = payment_text(BeautifulSoup(response.text, "html.parser"))
     image = product.get("image")
     if isinstance(image, list):
         image = next(iter(image), None)
@@ -207,7 +223,7 @@ def parse_product_response(response, source, identity, profile, postal_code=None
         }
         if len(offers) <= 1:
             item.update({
-                key: value for key, value in _installments(body_text, price).items()
+                key: value for key, value in _installments(page.payment_text, price).items()
                 if value is not None
             })
         item.update({key: offer[key] for key in ('cash_price', 'installment_price', 'payment_difference')

@@ -14,7 +14,7 @@ from threading import BoundedSemaphore, Condition, RLock
 from cachetools import TTLCache, cached
 from urllib.parse import urlparse
 
-from crawlers.paged_discovery import STORE_HOSTS
+from crawlers.paged_discovery import valid_product_url as _valid_store_url
 from crawlers.registry import collect_product_source
 from crawlers.scrapy_engine import collect_sources_with_scrapy
 from services.extraction_resources import check_cancelled, submit_in_context
@@ -26,7 +26,7 @@ from services.crawler_control import get_control
 from services.integration_settings import (
     get_runtime_provider_settings,
 )
-from services.product_resolver import appliance_variant, identity_from_models, resolve_candidate
+from services.product_resolver import BUNDLE_MISMATCH, appliance_variant, identity_from_models, resolve_candidate
 from services.scrape_pagination import (
     browser_retry_due, coverage_by_store, discover_html_pages, discover_indexed_pages, enqueue_seller_offer_page,
 )
@@ -67,10 +67,10 @@ def _discovery_connection(bind):
         _sqlite_discovery_connections.release()
 
 
-@cached(_external_cache, key=lambda search, term: (search, term.strip().lower()), condition=_external_condition)
-def _shared_external_search(search, term):
+@cached(_external_cache, key=lambda search, term, store_keys: (search, term.strip().lower(), store_keys), condition=_external_condition)
+def _shared_external_search(search, term, store_keys):
     # Parallel storefronts share one in-flight comparator request for this SKU.
-    return search(term) or []
+    return search(term, store_keys=store_keys) or []
 
 
 def _source_due(source, collection_after, now):
@@ -124,7 +124,7 @@ def _identity(db, sku):
 
 def _bootstrap_existing_sources(db, identity, products, selected_stores=None):
     variant = appliance_variant(identity.sku)
-    if not products and not variant:
+    if (selected_stores is not None and not selected_stores) or (not products and not variant):
         return 0
     # A product can have separate seller observations on the same PDP, and
     # dozens of historical rows per CEP. Read only distinct source identities.
@@ -137,7 +137,7 @@ def _bootstrap_existing_sources(db, identity, products, selected_stores=None):
     created = 0
     if variant:
         for source in active_sources(db, variant.group(1), selected_stores):
-            if selected_stores is not None and source.store not in selected_stores:
+            if not _valid_store_url(source.url, source.store):
                 continue
             key = (source.store, source.url, source.seller)
             if key in known or not source.listing_name:
@@ -150,7 +150,8 @@ def _bootstrap_existing_sources(db, identity, products, selected_stores=None):
                 created += 1
     for price in offers:
         store = find_target_store(price.source, price.store, price.url)
-        if not store:
+        if (not store or (selected_stores is not None and store["key"] not in selected_stores)
+                or not _valid_store_url(price.url, store["key"])):
             continue
         key = (store["key"], canonical_source_url(price.url)[:2000], str(price.store or store['key'])[:120])
         product = by_id.get(price.product_id)
@@ -217,23 +218,14 @@ def _belongs_to_store(item, store_key):
     return bool(matched and matched["key"] == store_key)
 
 
-def _valid_store_url(url, store_key):
-    if store_key == "magalu":
-        from services.magalu_public import is_public_storefront
-        if is_public_storefront(url):
-            return urlparse(url).scheme == "https"
-    hostname = (urlparse(str(url or "")).hostname or "").lower()
-    expected = STORE_HOSTS.get(store_key, "")
-    return bool(expected and (hostname == expected or hostname.endswith(f".{expected}")))
-
-
-def _valid_offer(identity, item, match=None):
+def _valid_offer(identity, item, match=None, expected_store=None):
     store = find_target_store(item.get("source"))
     price = item.get("price")
     seller = str(item.get("seller") or item.get("store") or "").strip()
     title_skus = {value.upper() for value in re.findall(r"\bW\d{8}\b", str(item.get("name") or ""), re.I)}
     if (
-        not store or not _valid_store_url(item.get("url"), store["key"])
+        not store or (expected_store is not None and store["key"] != expected_store)
+        or not _valid_store_url(item.get("url"), store["key"])
         or not seller or isinstance(price, bool)
         or (price is None and offer_available(item))
         or (price is not None and (not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0))
@@ -266,13 +258,14 @@ def _valid_offer(identity, item, match=None):
     return not (minimum is not None and maximum is not None and maximum < minimum)
 
 
-def _external_candidates(identity, store_key):
+def _external_candidates(identity, store_key, store_keys=None):
+    store_keys = store_keys or (store_key,)
     result = []
     seen = set()
     for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:2]:
         for search in (search_bing_shopping, scrape_comparison_offers):
             try:
-                candidates = _shared_external_search(search, term)
+                candidates = _shared_external_search(search, term, store_keys)
             except Exception as exc:
                 print(f"[DISCOVERY][{store_key.upper()}] SEARCH_ERROR: {exc}")
                 continue
@@ -361,7 +354,7 @@ def _discover_store(
                 provisional = ProductSource(sku=identity.sku, store=store['key'], url=candidate['url'],
                                             seller=candidate.get('seller'))
                 verified = collect_product_source(provisional, identity, None, control.request_timeout_seconds)
-                confirmed = next((item for item in verified.get('items', []) if _valid_offer(identity, item)), None)
+                confirmed = next((item for item in verified.get('items', []) if _valid_offer(identity, item, expected_store=store['key'])), None)
                 if confirmed:
                     candidate = confirmed
                     candidate_method = 'search_pdp_verified'
@@ -426,7 +419,7 @@ def _discover_store(
         include_other_sources
         and control.external_discovery_fallback
     ):
-        save_candidates(_external_candidates(identity, store["key"]), "external_fallback")
+        save_candidates(_external_candidates(identity, store["key"], getattr(control, "store_keys", None)), "external_fallback")
     db.commit()
     if not saved:
         print(f"[DISCOVERY][{store['key'].upper()}] NOT_FOUND para {identity.sku}")
@@ -641,7 +634,7 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
                                     and key not in {'_page_context', '_logistics_attempted_zip', '_http_logistics_attempted_zip'}}
                             item.update(native_results.get(published['url'], published))
                     seller_match = resolve_candidate(identity, item)
-                    if not _valid_offer(identity, item, seller_match):
+                    if not _valid_offer(identity, item, seller_match, expected_store=store_key):
                         rejected += 1
                         print(f"[COLLECTION][{store_key.upper()}] Oferta de vendedor invalida")
                         continue
@@ -799,12 +792,12 @@ def _stores_requiring_discovery(stores, successful_stores, known_stores=None, at
 
 def _discovery_batch(db, sku, stores, limit=MAX_DISCOVERY_STORES_PER_RUN):
     """Rotate stores between batches so one blocked marketplace cannot monopolize a job."""
-    last_attempted = {}
-    for store, attempted_at in db.query(
-        ScrapeCursor.store, ScrapeCursor.last_attempted_at,
-    ).filter(ScrapeCursor.sku == sku).all():
-        if attempted_at and (store not in last_attempted or attempted_at > last_attempted[store]):
-            last_attempted[store] = attempted_at
+    if len(stores) <= 1:
+        return stores[:limit]
+    from sqlalchemy import func
+    last_attempted = dict(db.query(ScrapeCursor.store, func.max(ScrapeCursor.last_attempted_at))
+                          .filter(ScrapeCursor.sku == sku, ScrapeCursor.store.in_([s['key'] for s in stores]))
+                          .group_by(ScrapeCursor.store).all())
     return sorted(
         stores,
         key=lambda store: (last_attempted.get(store["key"]) is not None,
@@ -832,6 +825,7 @@ def run_precise_extraction(
     catalog_snapshots = dict(catalog_snapshots or {})
     execution_started = datetime.utcnow()
     identity, products = _identity(db, sku)
+    product_names = {product.id: product.name for product in products}
     from types import SimpleNamespace
     stored_control = get_control(db)
     control = SimpleNamespace(**{field: getattr(stored_control, field, default) for field, default in {
@@ -899,17 +893,24 @@ def run_precise_extraction(
 
     known_sources = active_sources(db, sku, selected_keys) if selected_keys else []
     known_sources = [source for source in known_sources if seller_matches(sellers,source,source.store,allow_unknown=True)]
-    product_names = {product.id: product.name for product in products}
+    invalid_sources = []
     for source in known_sources:
+        if not _valid_store_url(source.url, source.store):
+            invalid_sources.append((source, "URL fora das páginas de produto da loja"))
+            continue
         title = getattr(source, "listing_name", None) or product_names.get(getattr(source, "product_id", None))
         if title:
             match = resolve_candidate(identity, {"name": title, "url": source.url})
             if not match.accepted and match.reason in {
+                BUNDLE_MISMATCH,
                 "Quantidade do kit diferente da unidade pesquisada",
                 "Componente anunciado diferente da peca pesquisada",
             }:
-                mark_source_result(source, "INVALID_MATCH", match.reason)
-    db.commit()
+                invalid_sources.append((source, match.reason))
+    if invalid_sources:
+        for source, reason in invalid_sources:
+            mark_source_result(source, "INVALID_MATCH", reason)
+        db.commit()
     known_sources = [source for source in known_sources if getattr(source, "active", True)]
     now = datetime.utcnow()
     eligible_sources = [
@@ -977,6 +978,7 @@ def run_precise_extraction(
         )
 
     discovery_control = SimpleNamespace(
+        store_keys=tuple(sorted(selected_keys)),
         api_with_scraping=control.api_with_scraping,
         request_timeout_seconds=control.request_timeout_seconds,
         external_discovery_fallback=getattr(control, "external_discovery_fallback", True),
@@ -1049,9 +1051,13 @@ def run_precise_extraction(
     db.commit()
     if progress:
         progress(f"{sku}: consolidando {fresh_count} ofertas verificadas")
-    cached = _serialize_results(list(_cached_sku_observations(db, sku)), db,
-                                fresh_after=collection_after or execution_started)
-    cached=[item for item in cached if (store:=find_target_store(item.get('source'))) and store['key'] in selected_keys and seller_matches(sellers,item)]
+    scoped_rows = _cached_sku_observations(db, sku, preferred_zip=postal_code, store_keys=selected_keys)
+    cached = _serialize_results(list(scoped_rows), db, fresh_after=collection_after or execution_started)
+    if sellers:
+        cached = [item for item in cached if seller_matches(sellers, item)]
+    if postal_code:
+        from services.quick_extraction import scope_cached_results
+        cached = scope_cached_results(cached, postal_code)
     summary = build_summary_from_cached_results(cached, sku)
     summary["processed_count"] = processed_count
     summary["fresh_count"] = fresh_count

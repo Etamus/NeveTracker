@@ -12,7 +12,7 @@ from scrapy.crawler import CrawlerRunner
 from scrapy.settings import Settings
 from twisted.internet import reactor
 
-from crawlers.base import parse_product_response
+from crawlers.base import ProductPage, parse_product_response
 from crawlers.profiles import DEFAULT_PROFILE, STORE_PROFILES
 from services.http_client import recover_public_html
 from services.extraction_resources import ExtractionCancelled, check_cancelled
@@ -58,11 +58,12 @@ class ProductSourceSpider(scrapy.Spider):
             self.output[source_id] = {"status": status, "reason": reason, **details}
 
     def _parse_page(self, response, source_ids):
+        page = ProductPage(response)
         for source_id in source_ids:
             source = self.sources[source_id]
             try:
                 self.output[source_id] = parse_product_response(
-                    response, source, self.identity, STORE_PROFILES.get(source.store, DEFAULT_PROFILE),
+                    response, source, self.identity, STORE_PROFILES.get(source.store, DEFAULT_PROFILE), page=page,
                 )
             except Exception as exc:
                 self.output[source_id] = {"status": "PARSER_ERROR", "reason": str(exc)}

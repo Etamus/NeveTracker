@@ -1,3 +1,4 @@
+import { scrollbarInset } from "./scrollbarInset";
 import { useFilterExpansion } from "../src/useFilterExpansion";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_DATA_CHANGED } from "../src/localData";
@@ -53,7 +54,9 @@ interface SlidingTabsProps {
   products: Product[];
   comparisonRows: ComparisonRow[];
   lastQuery: string;
+  databaseSearch: { text: string; skus: string[] };
   searchCleared?: boolean;
+  searchPostals?: string[];
   searchFailure?: ReactNode;
   analyticsMap?: (stores: string[]) => ReactNode;
   analyticsReport?: (mode: "comparison" | "history", stores: string[], brands: string[], controls: {dateFrom:string;dateTo:string;search:string;actionsContainer:HTMLElement|null}) => ReactNode;
@@ -598,7 +601,9 @@ export default function SlidingTabs({
   products,
   comparisonRows,
   lastQuery,
+  databaseSearch,
   searchCleared = false,
+  searchPostals,
   searchFailure,
   analyticsMap,
   analyticsReport,
@@ -1020,7 +1025,7 @@ export default function SlidingTabs({
       )}
 
       {activeTab === 3 ? (
-        <Suspense fallback={<LoadingState />}><AnalyticsSpreadsheet clearOnEmpty={searchCleared} /></Suspense>
+        <Suspense fallback={<LoadingState />}><AnalyticsSpreadsheet navbarSearch={databaseSearch} navbarLoading={loading} postalCodes={searchPostals} /></Suspense>
       ) : loading && activeTab !== 2 ? (
         <div className="mt-5"><LoadingState /></div>
       ) : showSelectedAnalytics ? (
@@ -1170,7 +1175,7 @@ export default function SlidingTabs({
             </div>
 
             <div className="toolbar-sort-actions">
-            {!showingReport && <div ref={sortControlRef} className="relative">
+            {activeTab !== 2 && <div ref={sortControlRef} className="relative">
               <button
                 ref={sortButton}
                 type="button"
@@ -1426,12 +1431,14 @@ const OffersTable = ({
       columns.scrollLeft = body.scrollLeft;
     };
     align();
+    const releaseInset = scrollbarInset(body);
     const observer = new ResizeObserver(align);
     observer.observe(body);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); releaseInset?.(); };
   }, [hasRows]);
 
   return (
+  <div className={hasRows ? "offer-list-space" : "contents"}>
   <section className={`data-panel paginated-panel ${!rows.length && !searched ? "flex-[0_1_420px]" : ""}`}>
     <div className="data-panel__header">
       <div>
@@ -1550,6 +1557,7 @@ const OffersTable = ({
       <EmptyState searched={searched} fillPanel={!searched} />
     )}
   </section>
+  </div>
   );
 };
 

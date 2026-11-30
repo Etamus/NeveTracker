@@ -14,6 +14,13 @@ from services.store_registry import find_target_store
 _postal_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix='quote-cep')
 
 
+def _regional_prices(item):
+    # The checkout can publish a different price or an explicit stockout at this CEP.
+    if 'price' in item:
+        item['current_price'] = item['price']
+    return item
+
+
 def store_quote_snapshot(db, row, key, sku, item, cep, uf, observed_at=None):
     """Store the state and capture time of a single offer at its actual destination."""
     if row is None:
@@ -46,6 +53,7 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
     from services.vtex_public import quote_offer
     from services.scraper_service import _coerce_datetime, _save_result, _offer_url_identity
     from services.lead_time_service import quote_key
+    from services.shopee_public import item_ids
     from services.delivery_destinations import PostalCodeNotFound, resolve_cep
     unique={}
     observed_quotes = {}
@@ -54,7 +62,15 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
         check_cancelled()
         store=find_target_store(item.get('source'),item.get('store'),item.get('url'))
         if not store or not item.get('url'):continue
-        key=(store['key'],item.get('store'),_offer_url_identity(item['url']))
+        url = item['url']
+        listing = _offer_url_identity(url)
+        if store['key'] == 'shopee':
+            shop_id, item_id = item_ids(url)
+            if shop_id and item_id:
+                # The titled URL and /product/shop/item can refer to the same listing.
+                # Preserve the selected variation from the normalized offer URL.
+                listing = (shop_id, item_id, urlsplit(listing).query)
+        key=(store['key'],item.get('store'),listing)
         normalized={**item,'sku':sku,'source':store['label'],'price':item.get('price',item.get('current_price')),'image_url':item.get('image_url'),'brand':item.get('brand'),'category':item.get('category')}
         if key not in unique or not item.get('is_cached'):unique[key]=normalized
         if reuse_collected_quotes and refreshed_after and item.get('is_cached') is False:
@@ -95,7 +111,7 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
             if checkpoint is not None and captured > checkpoint.captured_at:
                 del saved_by_key[key]
         if len(saved_by_key) == len(requested_keys):
-            return [json.loads(saved_by_key[key].item_json) for key in requested_keys]
+            return [_regional_prices(json.loads(saved_by_key[key].item_json)) for key in requested_keys]
     def reusable(row):
         return bool(refreshed_after and row and row.captured_at and row.captured_at>=refreshed_after and
                     (row.status in {'out_of_stock', 'invalid_postal_code'} or
@@ -152,7 +168,7 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
         key=quote_key(sku,item,cep)
         row=db.query(LeadTimeQuote).filter_by(quote_key=key).populate_existing().first()
         if reusable(row) and (item.get('is_cached') or observed_at is not None and row.captured_at >= observed_at):
-            output.append(json.loads(row.item_json));handled.add(requested_key)
+            output.append(_regional_prices(json.loads(row.item_json)));handled.add(requested_key)
             return
         if observed_at is None and not item.get('is_cached'):_save_result(item,db)
         store_quote_snapshot(db, row, key, sku, item, cep, destinations[cep]['uf'], observed_at)
@@ -162,6 +178,8 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
     def persist_batch(results, *, already_observed=False):
         if not results:
             return
+        for item, _, _ in results:
+            _regional_prices(item)
         if not persist:
             output.extend(item for item, _, _ in results)
             handled.update(key for _, _, key in results)
@@ -279,7 +297,7 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
             if key in handled:continue
             saved=saved_by_key.get(key)
             if reusable(saved):
-                output.append(json.loads(saved.item_json))
+                output.append(_regional_prices(json.loads(saved.item_json)))
             else:pending.append((item,cep))
     # Interleave hosts and destinations so one slow storefront cannot stall
     # all other quotes. ORM writes stay on this thread; save completed work

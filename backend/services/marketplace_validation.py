@@ -24,7 +24,9 @@ def evidence(store,page,sku,required_url=None,since=None):
             name=item.get('name') or (row.get('item_card_displayed_asset') or {}).get('name')
             return bool(name and resolve_candidate(ProductIdentity(sku=sku,model=sku),{'name':name}).accepted)
         relevant=any(matching_row(row) for row in state.get('rows') or [])
-        return bool(not state.get('blocked') and matching_keyword(state.get('url',''),sku) and (relevant or state.get('empty')))
+        results_loaded = (state.get('result_term') or '').strip().casefold() == sku.strip().casefold()
+        return bool(not state.get('blocked') and matching_keyword(state.get('url',''),sku)
+                    and (results_loaded or relevant or state.get('empty')))
     result=page.call('Runtime.evaluate',expression="JSON.stringify({url:location.href,observed_at:performance.timeOrigin,html:document.documentElement.outerHTML,title:document.querySelector('h1.ui-pdp-title')?.innerText,cards:document.querySelectorAll('.poly-card,.ui-search-layout__item').length,text:document.body?.innerText||''})",returnByValue=True)
     state=json.loads(result.get('result',{}).get('value') or '{}')
     if since and state.get('observed_at',0)<datetime.fromisoformat(since).timestamp()*1000:return False
@@ -41,7 +43,8 @@ def evidence(store,page,sku,required_url=None,since=None):
 
 
 def validate_account(store):
-    from services.marketplace_session import configuration,launch_account_browser,set_status,_finish,_lock
+    from services.marketplace_session import browser_location,configuration,launch_account_browser,set_status,validated_after,_finish,_lock
+    from services.windows_browser_session import DesktopUnavailable
     from services.marketplace_intervention import pending,enabled,release
     from services.shopee_page_transport import CDP
     from playwright.sync_api import sync_playwright
@@ -50,6 +53,7 @@ def validate_account(store):
         from services.mercado_livre_browser import allowed_url
         if allowed_url(request['url']):url=request['url']
     since=request.get('requested_at') or datetime.now(timezone.utc).isoformat()
+    started_at=datetime.fromisoformat(since).astimezone(timezone.utc).replace(tzinfo=None)
     browser=page=None
     try:
         with sync_playwright() as runtime:endpoint=launch_account_browser(runtime,store,url)
@@ -58,7 +62,12 @@ def validate_account(store):
         target=next((tab['id'] for tab in tabs if tab.get('type')=='page' and tab.get('url')==url),None)
         if not target:target=browser.call('Target.createTarget',url=url,background=False)['targetId']
         browser.call('Target.activateTarget',targetId=target)
-        _show_window(profile.parent/(store+'-browser.json'))
+        if browser_location(store)=='server':
+            _show_window(profile.parent/(store+'-browser.json'))
+        else:
+            window = browser.call('Browser.getWindowForTarget', targetId=target)
+            if window.get('bounds', {}).get('windowState') == 'minimized':
+                browser.call('Browser.setWindowBounds', windowId=window['windowId'], bounds={'windowState':'normal'})
         tab=next(tab for tab in requests.get(endpoint+'/json/list',timeout=3).json() if tab['id']==target)
         page=CDP(tab['webSocketDebuggerUrl'])
         if store=='mercado_livre':page.call('Page.navigate',url=url)
@@ -67,6 +76,9 @@ def validate_account(store):
         next_tab_check=time.monotonic()+3
         while time.monotonic()<deadline:
             if not enabled(store):set_status(store,'disabled','Uso da conta desativado.');return
+            if validated_after(store,started_at) and not pending(store):
+                set_status(store,'connected','Acesso verificado. As pendências desta loja serão retomadas automaticamente.')
+                return
             try:
                 if evidence(store,page,sku,request.get('url'),since):
                     release(store,target);set_status(store,'connected','Acesso verificado. As pendências desta loja serão retomadas automaticamente.');return
@@ -88,10 +100,16 @@ def validate_account(store):
                 except Exception:
                     set_status(store,'closed','Abra a loja novamente para concluir a verificação.');return
             confirmation=profile.parent/(store+'-confirm.request')
-            if confirmation.exists():confirmation.unlink()
-            with _lock:_finish[store]=False
+            confirmed = confirmation.exists()
+            if confirmed:confirmation.unlink(missing_ok=True)
+            with _lock:
+                confirmed = confirmed or _finish.get(store,False)
+                _finish[store]=False
+            if confirmed:
+                set_status(store,'waiting',f'A busca por {sku} ainda não foi confirmada. Conclua a verificação que aparecer e pesquise esse código na janela de {label}.')
             time.sleep(1)
         set_status(store,'closed','A validação continua pendente. Abra a loja novamente quando puder concluir.')
+    except DesktopUnavailable as exc:set_status(store,'error',str(exc))
     except Exception as exc:set_status(store,'error',f'Não foi possível validar {label}: {type(exc).__name__}. A extração das outras lojas continua.')
     finally:
         if page:page.close()

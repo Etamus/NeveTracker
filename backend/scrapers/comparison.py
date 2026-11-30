@@ -9,7 +9,7 @@ from cachetools import TTLCache, cached
 from cachetools.keys import hashkey
 
 from services.http_client import create_resilient_session
-from services.store_registry import target_store_label
+from services.store_registry import find_target_store, target_store_label
 
 SOURCES = (
     ("Buscape", "https://www.buscape.com.br"),
@@ -378,10 +378,10 @@ def _resolve_comparison_candidate(candidate):
 
 @cached(
     cache,
-    key=lambda product_query: hashkey("comparison", product_query),
+    key=lambda product_query, store_keys=None: hashkey("comparison", product_query, store_keys),
     lock=cache_lock,
 )
-def scrape_comparison_offers(product_query: str):
+def scrape_comparison_offers(product_query: str, *, store_keys=None):
     """Collect comparator offers once and distribute them by source later."""
     candidates = []
     counts_by_source = {}
@@ -393,6 +393,13 @@ def scrape_comparison_offers(product_query: str):
             continue
 
         source = candidate["source"]
+        if store_keys is not None:
+            merchant = find_target_store(source)
+            if merchant and merchant["key"] not in store_keys:
+                continue
+            # A comparator's own detail page cannot be collected as a merchant PDP.
+            if "/lead?" not in candidate["url"] and not find_target_store(candidate["url"]):
+                continue
         if counts_by_source.get(source, 0) >= COMPARISON_STORE_LIMIT:
             continue
 

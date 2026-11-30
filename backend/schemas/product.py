@@ -29,7 +29,8 @@ class ProductCreate(BaseModel):
 
 
 class SkuBatchRequest(BaseModel):
-    skus: List[str]
+    skus: List[str] = Field(default_factory=list)
+    cluster: Optional[str] = Field(default=None, max_length=160)
     force_refresh: bool = True
     refresh_if_stale: bool = False
     postal_code: Optional[str] = None
@@ -93,6 +94,8 @@ class ExtractionDatabaseJobRequest(BaseModel):
 
 class CrawlerControlRequest(BaseModel):
     default_mode: Literal["quick", "precise"] = "quick"
+    priority_skus: List[str] = Field(default_factory=list, max_length=1000)
+    priority_stores: List[str] = Field(default_factory=list, max_length=15)
     external_discovery_fallback: bool = True
     playwright_product_fallback: bool = True
     playwright_shipping_fallback: bool = True
@@ -109,6 +112,11 @@ class CrawlerControlRequest(BaseModel):
     reuse_public_browser: bool = True
     browser_failure_cooldown_seconds: int = Field(default=30, ge=15, le=300)
 
+    @field_validator('priority_stores')
+    @classmethod
+    def known_priority_stores(cls, values):
+        return SkuBatchRequest.validate_stores(values)
+
 
 class ExtractionScheduleRequest(BaseModel):
     enabled: bool = False
@@ -118,6 +126,7 @@ class ExtractionScheduleRequest(BaseModel):
     repeat_every_hours: int = Field(default=0, ge=0, le=12)
     force_refresh: bool = True
     only_stale: bool = False
+    execution_filters: Optional[SkuBatchRequest] = None
     postal_code: Optional[str] = None
 
     @model_validator(mode='after')

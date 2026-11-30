@@ -41,6 +41,23 @@ class DatabaseTransferTests(unittest.TestCase):
         self.assertEqual(len(backup),1)
         with closing(sqlite3.connect(backup[0])) as db:self.assertEqual(db.execute('SELECT sku FROM known_skus').fetchone()[0],'W11199342')
 
+    def test_download_and_restore_include_users_roles_and_valid_passwords(self):
+        from services.auth_service import set_password, verify_password
+        with Session(self.source) as db:
+            account = AuthUser(username='consulta_teste', role='viewer', created_by_id=1)
+            set_password(account, 'senha-de-teste')
+            db.add(account)
+            db.commit()
+        filename = self.export()
+        with closing(sqlite3.connect(filename)) as downloaded:
+            self.assertEqual(downloaded.execute('SELECT count(*) FROM auth_users').fetchone()[0], 2)
+        result = restore(self.target, filename, self.path/'backups')
+        self.assertEqual(result['tables']['auth_users'], 2)
+        with Session(self.target) as db:
+            restored = db.query(AuthUser).filter_by(username='consulta_teste').one()
+            self.assertEqual((restored.role, restored.created_by_id), ('viewer', 1))
+            self.assertTrue(verify_password(restored, 'senha-de-teste'))
+
     def test_invalid_file_preserves_current_database(self):
         bad=self.path/'invalid.db';bad.write_text('not a database')
         with self.assertRaises(HTTPException):restore(self.target,bad,self.path/'backups')

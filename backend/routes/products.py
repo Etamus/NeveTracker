@@ -8,7 +8,7 @@ import re
 import unicodedata
 from urllib.parse import parse_qs, unquote, urlparse
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
@@ -24,6 +24,7 @@ from models.product import (
     ExtractionSchedule,
     KnownSku,
     PriceHistory,
+    is_navbar_copy,
     latest_price_at_destination,
     Product,
     ProductSource,
@@ -152,9 +153,9 @@ def _resolve_cached_offer(store, source, url):
     }
 
 
-def _latest_products_query(db: Session, sku_filter=None, product_filter=None):
+def _latest_products_query(db: Session, sku_filter=None, product_filter=None, *, original_only=False):
     if db.get_bind().dialect.name == "sqlite":
-        latest_id = latest_price_at_destination(PriceHistory)
+        latest_id = latest_price_at_destination(PriceHistory, original_only=original_only)
         query = (
             db.query(Product, PriceHistory)
             .join(PriceHistory, Product.id == PriceHistory.product_id)
@@ -177,6 +178,8 @@ def _latest_products_query(db: Session, sku_filter=None, product_filter=None):
     )
     if sku_filter:
         prices=prices.filter(PriceHistory.product_id.in_(select(Product.id).where(Product.sku.in_(sku_filter))))
+    if original_only:
+        prices=prices.filter(~is_navbar_copy(PriceHistory.id))
     if product_filter is not None:
         prices=prices.filter(PriceHistory.product_id.in_(product_filter))
     subquery=prices.subquery()
@@ -193,6 +196,8 @@ def _latest_products_query(db: Session, sku_filter=None, product_filter=None):
 
 
 def _verified_latest_products(query):
+    from services.store_registry import excluded_store_rows
+    query = query.filter(~excluded_store_rows(PriceHistory.source, PriceHistory.url))
     return query.filter(~exists().where(
         (ProductSource.sku == Product.sku)
         & (ProductSource.url == PriceHistory.url)
@@ -367,8 +372,8 @@ def _at_destinations(query, postal_codes):
     return query.filter(destination)
 
 
-def _find_products(db: Session, search_text: Optional[str] = None, strict=False, postal_codes=None):
-    query = _at_destinations(_latest_products_query(db), postal_codes)
+def _find_products(db: Session, search_text: Optional[str] = None, strict=False, postal_codes=None, *, original_only=False):
+    query = _at_destinations(_latest_products_query(db, original_only=original_only), postal_codes)
     if strict and search_text and not _query_terms(search_text):
         return []
 
@@ -392,9 +397,9 @@ def _find_products(db: Session, search_text: Optional[str] = None, strict=False,
     return query.order_by(PriceHistory.timestamp.desc()).limit(50).all()
 
 
-def _find_sku_products(db: Session, sku: str, postal_codes=None):
+def _find_sku_products(db: Session, sku: str, postal_codes=None, *, original_only=False):
     matching = or_(Product.sku == sku, (Product.sku.is_(None)) & Product.name.ilike(f"%{sku}%"))
-    query = _latest_products_query(db, product_filter=select(Product.id).where(matching)).filter(matching)
+    query = _latest_products_query(db, product_filter=select(Product.id).where(matching), original_only=original_only).filter(matching)
     return _at_destinations(query, postal_codes).order_by(PriceHistory.price.asc()).all()
 
 
@@ -768,6 +773,7 @@ def _schedule_response(schedule):
         "repeat_every_hours": schedule.repeat_every_hours,
         "force_refresh": schedule.force_refresh,
         "only_stale": schedule.only_stale,
+        "execution_filters": json.loads(schedule.execution_filters_json) if schedule.execution_filters_json else None,
         "last_run_key": schedule.last_run_key,
         "last_run": schedule.last_run,
         "updated_at": schedule.updated_at,
@@ -807,11 +813,36 @@ def update_extraction_schedule(
     schedule.repeat_every_hours = payload.repeat_every_hours
     schedule.force_refresh = payload.force_refresh
     schedule.only_stale = payload.only_stale
+    schedule.execution_filters_json = payload.execution_filters.model_dump_json() if payload.execution_filters is not None else None
     schedule.owner_user_id = _actor.id
     schedule.updated_at = datetime.utcnow()
     db.commit()
     db.refresh(schedule)
     return _schedule_response(schedule)
+
+
+@product_router.put('/schedule/execution')
+def update_scheduled_execution(payload: SkuBatchRequest, _actor: AuthUser = Depends(require_operator), db: Session = Depends(get_db)):
+    schedule = db.get(ExtractionSchedule, 1)
+    if schedule and schedule.owner_user_id == _actor.id and schedule.execution_filters_json is not None:
+        schedule.execution_filters_json = payload.model_dump_json()
+        db.commit()
+    return {'saved': bool(schedule and schedule.owner_user_id == _actor.id and schedule.execution_filters_json is not None)}
+
+
+def execution_materials(db, payload):
+    skus = _normalize_sku_list(payload.skus)
+    if not payload.cluster:
+        return skus
+    query = db.query(KnownSku.sku).filter(KnownSku.cluster == payload.cluster)
+    if skus:
+        query = query.filter(KnownSku.sku.in_(skus))
+    return [sku for (sku,) in query.order_by(KnownSku.sku)]
+
+
+@product_router.get('/extraction-clusters')
+def extraction_clusters(_actor: AuthUser = Depends(require_operator), db: Session = Depends(get_db)):
+    return {'items': [value for (value,) in db.query(KnownSku.cluster).filter(KnownSku.cluster.isnot(None), KnownSku.cluster != '').distinct().order_by(KnownSku.cluster)]}
 
 
 @product_router.post("/batch-search")
@@ -830,7 +861,7 @@ def _search_sku_summary(sku, payload, db, refreshed_after=None, collection_after
         # whenever a recent row could qualify, including legacy products without SKU.
         matching = or_(Product.sku == sku, (Product.sku.is_(None)) & Product.name.ilike(f"%{sku}%"))
         recent = db.query(PriceHistory.id).join(Product, Product.id == PriceHistory.product_id).filter(
-            matching, PriceHistory.timestamp >= refreshed_after).first()
+            matching, PriceHistory.timestamp >= refreshed_after, PriceHistory.is_cached.is_(False)).first()
         quick_refresh = recent is None
     cached_results = [] if precise_refresh or quick_refresh else _serialize_results(
         _find_sku_products(db, sku), db, resolve_redirects=payload.mode != 'quick',
@@ -948,11 +979,18 @@ def _sku_error_result(db, sku, exc):
 
 
 def process_extraction_queue_item(sku, options):
+    from sqlalchemy import event
     from services.extraction_resources import check_cancelled
 
     check_cancelled()
     db = SessionLocal()
     try:
+        # A network call can return after the user has stopped this job.
+        event.listen(db, "before_commit", lambda _session: check_cancelled())
+        if lookup := options.get('navbar_search'):
+            ceps = options['postal_codes']
+            rows = _quick_navbar_results(db, lookup['query'], lookup['sku'], ceps)
+            return {'status': 'updated', 'message': 'Pesquisa rápida concluída.', '_offers': rows}
         from services.marketplace_intervention import waiting_stores
         from services.store_registry import TARGET_STORES
         # A quick job resumes only its blocked marketplace via the resumable
@@ -1024,16 +1062,17 @@ def process_extraction_queue_item(sku, options):
             )
         check_cancelled()
         result = _sku_batch_result(db, sku, summary, status)
-        if payload.postal_codes and payload.mode == 'precise' and not summary.get('more_work'):
+        if payload.postal_codes and not summary.get('more_work'):
             from services.multi_postal_extraction import collect_destinations
             from services.marketplace_intervention import suspension as pending
             from services.store_registry import find_target_store
+            ready_stores = {key for key in remaining if not pending(key)}
             available=[item for item in summary.get('results') or []
                        if (store := find_target_store(item.get('source')))
-                       and store['key'] in remaining and not pending(store['key'])]
+                       and store['key'] in ready_stores]
             result['_offers']=collect_destinations(db,sku,available,payload.postal_codes,
                 progress=lambda message:update_job_progress(options.get('job_id'),sku,message,db) if options.get('job_id') else None,
-                refreshed_after=options.get('job_created_at'), reuse_collected_quotes=status == 'updated')
+                refreshed_after=options.get('job_created_at'), reuse_collected_quotes=status == 'updated') if available else []
             result['results_count']=len(result['_offers'])
             result['message']=f"Coleta concluída em {len(payload.postal_codes)} CEPs; {len(result['_offers'])} resultados por oferta e destino."
         elif not summary.get('more_work'):
@@ -1104,9 +1143,9 @@ def create_extraction_job(
     _actor: AuthUser = Depends(require_operator),
     db: Session = Depends(get_db),
 ):
-    skus = _normalize_sku_list(payload.skus)
+    skus = execution_materials(db, payload)
     if not skus:
-        raise HTTPException(status_code=400, detail="Informe ao menos um SKU valido.")
+        raise HTTPException(status_code=400, detail="Nenhum SKU corresponde aos filtros da execução." if payload.cluster else "Informe ao menos um SKU válido.")
     if len(skus) > MAX_JOB_SKUS:
         raise HTTPException(
             status_code=400,
@@ -1415,7 +1454,8 @@ def _combine_summaries(summaries, skus, include_stores=True):
 
 
 @product_router.post("/search/batch")
-def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), include_stores: bool = True):
+def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), include_stores: bool = True,
+                     navbar: bool = False, actor=Depends(get_optional_current_user)):
     if not payload.local_only:
         raise HTTPException(409, 'Inicie a extração pelo modal de Extrações para acompanhar a fila.')
     skus = _normalize_sku_list(payload.skus)
@@ -1430,7 +1470,10 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
 
     # Keep the navbar's per-material preview bounded before hydrating price history.
     # The Database view and exports paginate the full set of observations.
-    latest = _latest_products_query(db, skus)
+    from services.auth_service import MANAGEMENT_ROLES
+    signed_in = navbar and actor is not None and getattr(actor, 'id', None)
+    manager = bool(signed_in and user_role(actor) in MANAGEMENT_ROLES)
+    latest = _latest_products_query(db, skus, original_only=manager)
     if payload.postal_codes:
         latest = latest.filter(PriceHistory.destination_zip.in_(payload.postal_codes))
     sort_fields = (PriceHistory.price.asc().nulls_last(), PriceHistory.id.asc())
@@ -1447,8 +1490,29 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
 
     metadata = _known_sku_metadata_map(db, skus)
     by_sku = {sku: [] for sku in skus}
-    for item in _serialize_results(rows, metadata_map=metadata, resolve_redirects=False):
+    rows = list(rows) if navbar else rows
+    items = _serialize_results(rows, metadata_map=metadata, resolve_redirects=False)
+    if signed_in and rows and not manager:
+        stamp = _copy_navbar_observations(db, rows)
+        items = [{**item, 'last_update': stamp} for item in items]
+    for item in items:
         by_sku[item["sku"]].append(item)
+    lookup_ids = []
+    if signed_in:
+        from services.extraction_queue import append_navbar_lookups
+        destinations = _usable_navbar_destinations(payload.postal_codes or ['01001000'])
+        missing = []
+        for sku in skus:
+            covered = {item['destination_zip'] for item in by_sku[sku] if item.get('destination_zip')}
+            ceps = [cep for cep in destinations if cep not in covered] if payload.postal_codes or not by_sku[sku] else []
+            if ceps:
+                missing.append((sku, sku, ceps))
+        if missing:
+            db.rollback()
+            lookup_ids = append_navbar_lookups(missing, actor.id)
+            if not lookup_ids:
+                query, sku, ceps = missing[0]
+                by_sku[sku].extend(_quick_navbar_results(db, query, sku, ceps))
     summaries = []
     for sku in skus:
         summary = build_summary_from_cached_results(by_sku[sku], sku)
@@ -1456,7 +1520,7 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
             _apply_item_metadata(row, metadata, sku)
         summaries.append(summary)
 
-    return _combine_summaries(summaries, skus, include_stores)
+    return {**_combine_summaries(summaries, skus, include_stores), **({'lookup_ids': lookup_ids} if lookup_ids else {})}
 
 
 @product_router.post("/export/analytics")
@@ -1504,10 +1568,21 @@ def _analytics_filter_values(values):
     return list(dict.fromkeys(value.strip() for value in (values or []) if value and value.strip()))
 
 
+def _sheet_skus(value):
+    # Navbar selections contain exact database identifiers, including models
+    # with spaces. Older clients also send space-separated lists of codes.
+    if ',' in value or ';' in value:
+        parts = re.split(r'[,;]', value)
+    else:
+        words = value.split()
+        parts = words if all(re.search(r'\d', word) for word in words) else [value]
+    return list(dict.fromkeys(part.strip().upper() for part in parts if part.strip()))
+
+
 def _analytics_sheet_query(db, skus, search, source, seller, fulfillment=None, date_from=None, date_to=None):
     if date_from and date_to and date_from > date_to:
         raise HTTPException(422, 'A data final deve ser igual ou posterior à data inicial.')
-    requested_skus = _normalize_sku_list(re.split(r"[,;\s]+", skus))
+    requested_skus = _sheet_skus(skus)
     query = _latest_products_query(db, requested_skus)
     # Filter the latest saved update, without reviving an older price from history.
     from services.price_observations import LOCAL
@@ -1535,6 +1610,15 @@ def _analytics_sheet_query(db, skus, search, source, seller, fulfillment=None, d
             conditions.append(PriceHistory.fulfillment_type.is_(None))
         query = query.filter(or_(*conditions))
     return query
+
+
+@product_router.get('/analytics/sheet/lead-time')
+def database_lead_time(skus: str = '', search: str = '', source: Optional[list[str]] = Query(None),
+                       seller: Optional[list[str]] = Query(None), fulfillment: Optional[list[str]] = Query(None),
+                       postal_codes: Optional[list[str]] = Query(None), date_from: date | None = None,
+                       date_to: date | None = None, db: Session = Depends(get_db), _actor=Depends(get_current_user)):
+    from services.database_lead_time import saved_delivery_ranges
+    return {'items': saved_delivery_ranges(db, skus, search, source, seller, fulfillment, postal_codes, date_from, date_to)}
 
 
 def _analytics_offer_order(date_order, sku, price, product_id, timestamp, destination_zip):
@@ -1626,7 +1710,7 @@ def analytics_sheet_summary(
             literal(None).label("highest_price"), literal(0).label("unavailable_count"),
             literal(None).label('last_update'),
         ).filter(~exists().where(present.c.sku == KnownSku.sku))
-        requested = _normalize_sku_list(re.split(r"[,;\s]+", skus))
+        requested = _sheet_skus(skus)
         if selected is not None:
             missing = missing.filter(KnownSku.sku.in_(selected))
         if requested:
@@ -1741,7 +1825,7 @@ def export_analytics_sheet(
             latest_updates[first['sku']] = max((offer['last_update'] for offer in offers if offer.get('last_update')), default=None)
 
     if not date_from and not date_to and not _analytics_filter_values(source) and not _analytics_filter_values(seller) and not _analytics_filter_values(fulfillment):
-        requested = _normalize_sku_list(re.split(r"[,;\s]+", skus))
+        requested = _sheet_skus(skus)
         known = db.query(KnownSku)
         if requested:
             known = known.filter(KnownSku.sku.in_(requested))
@@ -1898,35 +1982,110 @@ def refresh_prices(
     return create_extraction_job(SkuBatchRequest(skus=_extract_skus(q), postal_code=postal_code, scope=scope), _actor, db)
 
 
+def _quick_navbar_results(db, search_text, sku, destinations):
+    from services.quick_extraction import run_quick_extraction
+    from services.multi_postal_extraction import collect_destinations
+
+    if not destinations:
+        return []
+    items = run_quick_extraction(sku or search_text, db, postal_code=destinations[0], persist=False)['results']
+    scoped = collect_destinations(db, sku or search_text, items, destinations, persist=bool(sku))
+    return [{**item, 'sku': sku, 'current_price': item.get('price', item.get('current_price'))} for item in scoped]
+
+
+def _usable_navbar_destinations(postal_codes):
+    from services.delivery_destinations import PostalCodeNotFound, resolve_cep
+    destinations = []
+    for cep in postal_codes:
+        try:
+            resolve_cep(cep)
+        except PostalCodeNotFound:
+            continue
+        except (OSError, ValueError):
+            pass
+        destinations.append(cep)
+    return destinations
+
+
+def _copy_navbar_observations(db, rows):
+    from services.price_observations import FIELDS, record_observation
+
+    stamp = datetime.utcnow()
+    columns = tuple(column.name for column in PriceHistory.__table__.columns if column.name not in {'id', 'timestamp'})
+    for product, previous in rows:
+        values = {column: getattr(previous, column) for column in columns}
+        values['is_cached'] = True
+        copy = PriceHistory(**values, timestamp=stamp)
+        db.add(copy)
+        db.flush()
+        data = {field: getattr(previous, field, None) for field in FIELDS}
+        data.update(sku=product.sku, name=product.name, brand=product.brand, source=previous.source,
+                    store=previous.store, url=previous.url or '', destination_zip=previous.destination_zip)
+        record_observation(db, data, stamp, origin='navbar_copy', legacy_price_id=copy.id)
+    db.commit()
+    return stamp
+
+
+@product_router.get('/search/lookup/{lookup_id}')
+def navbar_lookup_status(lookup_id: int, db: Session = Depends(get_db), actor=Depends(get_current_user)):
+    item = db.get(ExtractionJobItem, lookup_id)
+    lookup = json.loads(item.plan_json or '{}').get('navbar_search') if item else None
+    if not lookup or lookup['actor_id'] != actor.id:
+        raise HTTPException(404, 'Pesquisa na fila não encontrada.')
+    if item.status in {'queued', 'running', 'waiting_access'}:
+        return {'ready': False}
+    items = json.loads(item.results_json or '[]')
+    return {'ready': True, **build_summary_from_cached_results(items, lookup['query']), 'stores': []}
+
+
+@product_router.post('/search/lookups/poll')
+def navbar_lookup_batch(lookup_ids: list[int] = Body(max_length=MAX_JOB_SKUS), db: Session = Depends(get_db), actor=Depends(get_current_user)):
+    items = []
+    for offset in range(0, len(lookup_ids), 400):
+        items.extend(db.query(ExtractionJobItem).filter(ExtractionJobItem.id.in_(lookup_ids[offset:offset+400])).all())
+    plans = [json.loads(item.plan_json or '{}').get('navbar_search') for item in items]
+    if len({item.id for item in items}) != len(set(lookup_ids)) or any(not plan or plan['actor_id'] != actor.id for plan in plans):
+        raise HTTPException(404, 'Pesquisa na fila não encontrada.')
+    if any(item.status in {'queued', 'running', 'waiting_access'} for item in items):
+        return {'ready': False}
+    summaries = [build_summary_from_cached_results(json.loads(item.results_json or '[]'), plan['query'])
+                 for item, plan in zip(items, plans)]
+    return {'ready': True, **_combine_summaries(summaries, [item.sku for item in items], False)}
+
+
 @product_router.get("/search")
 def search_and_update(q: str = Query(..., min_length=2, max_length=250), db: Session = Depends(get_db), actor=Depends(get_optional_current_user), postal_codes: Optional[list[str]] = Query(None), include_stores: bool = True):
+    from services.auth_service import MANAGEMENT_ROLES
+    from services.extraction_queue import append_navbar_lookup
+
     search_text = q.strip()
     sku = _primary_sku(search_text)
-    try:requested=SkuBatchRequest(skus=[sku or search_text],postal_codes=postal_codes if isinstance(postal_codes,list) else []).postal_codes or ['01001000']
-    except ValueError as exc:raise HTTPException(422,'Informe CEPs válidos com oito dígitos.') from exc
-    destinations = requested if actor is not None else None
-    rows = ([row for row in _find_sku_products(db, sku, postal_codes=destinations) if _product_belongs_to_sku(row[0], sku)]
-            if sku else _find_products(db, search_text, strict=True, postal_codes=destinations))
-    skus_in_result = {product.sku or _primary_sku(product.name or "") for product, _ in rows}
-    skus_in_result.discard(None)
-    metadata = _known_sku_metadata_map(db, skus_in_result) if skus_in_result else {}
-    cached = _serialize_results(rows, metadata_map=metadata, resolve_redirects=False)
-    if actor is not None and not cached:
-        active_job = get_active_extraction_job()
-        if active_job and active_job.get('owner_user_id') != actor.id:
-            raise HTTPException(409, 'Outro usuário está realizando uma extração. Aguarde a conclusão para pesquisar novas ofertas.')
-        summary = run_all_scrapers(search_text, db, postal_code=requested[0], scope='all', persist=False)
-        if len(requested)>1 and sku:
-            from services.multi_postal_extraction import collect_destinations
-            quoted=collect_destinations(db,sku,summary.get('results') or [],requested,persist=False)
-            summary=build_summary_from_cached_results([{**item,'current_price':item.get('price',item.get('current_price'))} for item in quoted],search_text)
-        summary = _apply_summary_metadata(summary, db, sku)
-        message = 'Pesquisa nas lojas concluída.'
-    else:
-        summary = build_summary_from_cached_results(cached, search_text)
-        for row in summary['comparison']:
-            _apply_item_metadata(row, metadata, sku)
-        message = 'Consulta ao banco local.'
+    try:
+        explicit = SkuBatchRequest(postal_codes=postal_codes if isinstance(postal_codes, list) else []).postal_codes
+    except ValueError as exc:
+        raise HTTPException(422, 'Informe CEPs válidos com oito dígitos.') from exc
+    manager = actor is not None and user_role(actor) in MANAGEMENT_ROLES
+    matching = ([row for row in _find_sku_products(db, sku, original_only=manager) if _product_belongs_to_sku(row[0], sku)]
+                if sku else _find_products(db, search_text, strict=True, original_only=manager))
+    requested = explicit or ['01001000']
+    allowed = set(requested)
+    rows = matching if actor is None or not explicit else [row for row in matching if row[1].destination_zip in allowed]
+    cached = _serialize_results(rows, db, resolve_redirects=False)
+    if actor is not None and rows and not manager:
+        stamp = _copy_navbar_observations(db, rows)
+        cached = [{**item, 'last_update': stamp} for item in cached]
+    covered = {price.destination_zip for _, price in rows}
+    missing = [cep for cep in requested if cep not in covered] if explicit or not cached else []
+    lookup_id = None
+    if actor is not None and missing:
+        destinations = _usable_navbar_destinations(missing)
+        if destinations:
+            db.rollback()
+            lookup_id = append_navbar_lookup(search_text, sku, destinations, actor.id)
+            if lookup_id is None:
+                cached.extend(_quick_navbar_results(db, search_text, sku, destinations))
+    summary = build_summary_from_cached_results(cached, search_text)
     if not include_stores:
-        summary = {**summary, 'stores': []}
-    return {'message': message, **summary}
+        summary['stores'] = []
+    return {'message': 'Pesquisa rápida adicionada à fila.' if lookup_id else 'Pesquisa concluída.',
+            'lookup_id': lookup_id, **summary}

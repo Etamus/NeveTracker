@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from datetime import datetime,timedelta,timezone
 import json
+import os
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from models.auth import AuthUser
@@ -36,7 +37,78 @@ class MarketplaceAccountsTests(unittest.TestCase):
     @patch('services.marketplace_session.session_status',return_value={'status':'connected','message':'Acesso validado'})
     def test_status_response_has_no_cookies_credentials_or_browser_endpoint(self,status):
         self.actor('administrator');r=self.client.get('/integrations/accounts/mercado_livre')
-        self.assertEqual(set(r.json()),{'status','message','enabled','intervention'})
+        self.assertEqual(set(r.json()),{'status','message','enabled','intervention','location'})
+
+    def test_location_is_admin_only_and_persisted_per_store(self):
+        route='/integrations/accounts/shopee/location'
+        self.actor('governor')
+        self.assertEqual(self.client.put(route,json={'location':'deusm2'}).status_code,403)
+        self.actor('administrator')
+        self.assertEqual(self.client.put(route,json={'location':'C:/other'}).status_code,422)
+        with patch.object(sessions,'_interactive_state',return_value=None), patch.object(sessions,'session_status',return_value={}), patch.object(sessions,'start_validation') as connect:
+            if os.name=='nt':
+                self.assertEqual(self.client.put(route,json={'location':'deusm2'}).json()['location'],'deusm2')
+                connect.assert_called_once_with('shopee')
+                self.client.put(route,json={'location':'deusm2'})
+                connect.assert_called_once_with('shopee')
+                self.assertEqual(self.client.get('/integrations/accounts/mercado_livre').json()['location'],'server')
+                self.assertTrue(sessions.metadata_file('shopee').name.endswith('-deusm2-validation.json'))
+                self.assertEqual(self.client.put(route,json={'location':'server'}).json()['location'],'server')
+                self.assertEqual(connect.call_count,2)
+
+    @unittest.skipUnless(os.name=='nt','Windows Task Scheduler')
+    def test_disabled_store_waits_for_activation(self):
+        route='/integrations/accounts/shopee'
+        self.actor('administrator')
+        with patch.object(sessions,'_interactive_state',return_value=None), patch.object(sessions,'session_status',return_value={}), patch.object(sessions,'start_validation') as connect:
+            self.client.put(route,json={'enabled':False})
+            self.assertEqual(self.client.put(route+'/location',json={'location':'deusm2'}).status_code,200)
+            connect.assert_not_called()
+            self.client.put(route,json={'enabled':True})
+            connect.assert_called_once_with('shopee')
+
+    def test_desktop_launch_failure_never_opens_a_service_profile(self):
+        from services.windows_browser_session import DesktopUnavailable
+        runtime=MagicMock()
+        with patch.object(sessions,'browser_location',return_value='deusm2'), patch.object(sessions,'browser_endpoint',return_value=None), patch.object(sessions,'metadata_file') as metadata, patch('services.windows_browser_session.launch',side_effect=DesktopUnavailable('Sessão indisponível')):
+            metadata.return_value.exists.return_value=True
+            with self.assertRaises(DesktopUnavailable):
+                with sessions.account_context(runtime,'shopee'):pass
+        runtime.chromium.launch_persistent_context.assert_not_called()
+
+    @unittest.skipUnless(os.name=='nt','Windows Task Scheduler')
+    def test_desktop_starts_only_named_task_and_reports_failure(self):
+        from services import windows_browser_session as desktop
+        for store, name in desktop.TASKS.items():
+            with self.subTest(store=store), patch.object(desktop,'_on_target_desktop',return_value=False), patch.object(desktop.subprocess,'run') as run, patch.object(desktop,'endpoint',return_value='http://127.0.0.1:54321'):
+                run.return_value.returncode=0
+                self.assertEqual(desktop._start_task(store),'http://127.0.0.1:54321')
+                self.assertEqual(run.call_args.args[0][1:],['/Run','/TN',name])
+                run.return_value.returncode=1
+                with self.assertRaisesRegex(desktop.DesktopUnavailable,name):
+                    desktop._start_task(store)
+
+    @unittest.skipUnless(os.name=='nt','Windows Task Scheduler')
+    def test_manual_open_registers_one_missing_task_then_checks_the_browser(self):
+        from subprocess import CompletedProcess
+        from services import windows_browser_session as desktop
+        results = [CompletedProcess([],code) for code in (1,0,0)]
+        with patch.object(desktop,'_on_target_desktop',return_value=False), patch.object(desktop.subprocess,'run',side_effect=results) as run, patch.object(desktop,'_wait_for_browser',return_value='verified'):
+            self.assertEqual(desktop._start_task('mercado_livre',prepare=True),'verified')
+            first,setup,last = [call.args[0] for call in run.call_args_list]
+            self.assertEqual(first,last)
+            self.assertEqual(setup[-3:],['-Automatico','-Loja','mercado_livre'])
+
+    @unittest.skipUnless(os.name=='nt','Windows Task Scheduler')
+    def test_preparation_denied_and_direct_desktop_fallback(self):
+        from subprocess import CompletedProcess
+        from services import windows_browser_session as desktop
+        with patch.object(desktop,'_on_target_desktop',return_value=True), patch.object(desktop,'_open_on_current_desktop',return_value='direct'), patch.object(desktop.subprocess,'run') as run:
+            self.assertEqual(desktop._start_task('shopee',prepare=True),'direct')
+            run.assert_not_called()
+        with patch.object(desktop,'_on_target_desktop',return_value=False), patch.object(desktop.subprocess,'run',side_effect=[CompletedProcess([],1),CompletedProcess([],21)]):
+            with self.assertRaisesRegex(desktop.DesktopUnavailable,'preparar_navegadores_vm.bat'):
+                desktop._start_task('shopee',prepare=True)
 
     def test_unregistered_store_is_rejected(self):
         self.actor('administrator');self.assertEqual(self.client.get('/integrations/accounts/untrusted').status_code,400)

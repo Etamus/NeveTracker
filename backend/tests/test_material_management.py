@@ -98,10 +98,10 @@ class MaterialManagementTests(unittest.TestCase):
 
  def test_default_search_ignores_old_reference_preference_and_custom_postals_are_exact(self):
   summary={'results':[],'stores':[],'comparison':[],'fresh_count':0,'processed_count':0}
-  with patch('routes.products.get_active_extraction_job',return_value=None),patch('routes.products.run_all_scrapers',return_value=summary) as collect:
+  with patch('services.extraction_queue.append_navbar_lookup',return_value=None),patch('routes.products._quick_navbar_results',return_value=[]) as collect:
    self.assertEqual(self.client.get('/products/search',params={'q':'BLF61AR'}).status_code,200)
-   self.assertEqual(collect.call_args.kwargs['postal_code'],'01001000')
-  with patch('routes.products.get_active_extraction_job',return_value=None),patch('routes.products.run_all_scrapers',return_value=summary),patch('services.multi_postal_extraction.collect_destinations',return_value=[]) as quote:
+   self.assertEqual(collect.call_args.args[3],['01001000'])
+  with patch('services.extraction_queue.append_navbar_lookup',return_value=None),patch('routes.products._quick_navbar_results',return_value=[]) as quote:
    response=self.client.get('/products/search',params=[('q','BLF61AR'),('postal_codes','30130-003'),('postal_codes','80530-908')])
    self.assertEqual(response.status_code,200,response.text);self.assertEqual(quote.call_args.args[3],['30130003','80530908'])
   self.assertEqual(self.client.get('/products/search',params={'q':'BLF61AR','postal_codes':'123'}).status_code,422)

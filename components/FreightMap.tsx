@@ -1,7 +1,7 @@
 import OrbitingSpheres from "./OrbitingSpheres";
 import { LOCAL_DATA_CHANGED } from "../src/localData";
 import { useEffect, useState } from "react";
-import { ExternalLink, MapPin, RefreshCw } from "lucide-react";
+import { ExternalLink, MapPin } from "lucide-react";
 import { StyledSelect } from "./StyledSelect";
 import { getApiBaseUrl } from "./HeroSection/viewModel";
 import { useCurrencyFormatter } from "../src/useCurrencyFormatter";
@@ -77,7 +77,6 @@ export default function FreightMap({ query, selectedSkus, sources, canRefresh, h
       <div><h2>Frete por estado</h2></div>
       <div className="freight-map__controls">
         {candidates.length > 1 && <StyledSelect ariaLabel="SKU do mapa de fretes" value={sku} onChange={setSku} options={candidates.map((value) => ({ value, label: value }))} />}
-        <button type="button" className="icon-only-button icon-button" aria-label="Atualizar mapa de fretes" data-tooltip="Atualizar" disabled={!lookupSku || loading} onClick={() => setRevision((value) => value + 1)}><RefreshCw size={17} /></button>
         {canRefresh && <button type="button" className="icon-only-button icon-button" aria-label="Consultar fretes" disabled={!lookupSku || loading || sending || !!data?.pending || (data != null && !data.has_offers)} data-tooltip={data && !data.has_offers ? "Nenhuma oferta disponível para o SKU nas lojas selecionadas em Filtros" : "Consultar fretes"} onClick={() => void consult()}>{sending || data?.pending ? <OrbitingSpheres size={17} className="animate-spin" /> : <MapPin size={17} />}</button>}
       </div>
     </div>

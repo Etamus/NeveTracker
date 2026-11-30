@@ -10,6 +10,7 @@ from sqlalchemy.orm import object_session
 from models.product import ProductSource, ScrapeCursor
 from crawlers.paged_discovery import (
     STORE_HOSTS,
+    valid_product_url,
     amazon_offer_url,
     fetch_amazon_offer_page,
     fetch_search_page,
@@ -112,6 +113,15 @@ def _advance(cursor, initial_url, fetch, progress):
         cursor.last_status='ACCESS_REQUIRED';cursor.failure_reason=access['reason']
         return []
     current_url = cursor.next_url or initial_url
+    if getattr(cursor, "kind", None) == "seller_offers" and not valid_product_url(current_url, cursor.store):
+        if not valid_product_url(initial_url, cursor.store):
+            cursor.completed = True
+            cursor.updated_at = now
+            cursor.last_status = "INVALID_MATCH"
+            cursor.failure_reason = "A página de lojistas não pertence à loja solicitada."
+            return []
+        current_url = initial_url
+        cursor.visited_urls = "[]"
     cursor.initial_url = getattr(cursor, "initial_url", None) or initial_url
     cursor.next_url = current_url
     collection_after = progress.get("collection_after")
@@ -235,14 +245,9 @@ def _asin(url):
 def enqueue_seller_offer_page(db, identity, store_key, candidate):
     if store_key not in MULTI_SELLER_STORES or not resolve_candidate(identity, candidate).accepted:
         return None
-    parsed = urlparse(str(candidate.get("url") or ""))
-    host = (parsed.hostname or "").lower()
-    expected = STORE_HOSTS[store_key]
-    from services.magalu_public import is_public_storefront
-    if not (host == expected or host.endswith(f".{expected}") or store_key == 'magalu' and is_public_storefront(candidate.get('url', ''))):
+    if not valid_product_url(candidate.get("url"), store_key):
         return None
-    if not parsed.path or parsed.path == "/":
-        return None
+    parsed = urlparse(candidate["url"])
     base_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", "", ""))
     key = hashlib.sha256(base_url.encode("utf-8")).hexdigest()[:32]
     return _cursor(db, identity.sku, store_key, "seller_offers", key, base_url)
@@ -357,6 +362,8 @@ def _seller_page_batch(cursors, limit):
 
 
 def browser_retry_due(cursor, now=None):
+    if getattr(cursor, 'completed', False):
+        return False
     now = now or datetime.utcnow()
     if getattr(cursor, "kind", None) is not None and cursor.kind not in OPERATIONAL_KINDS:
         return False
@@ -394,9 +401,13 @@ def browser_retry_due(cursor, now=None):
 
 
 def coverage_by_store(db, sku, stores, sellers=None):
-    cursors = db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku, ScrapeCursor.kind.in_(OPERATIONAL_KINDS)).all()
+    keys = [store["key"] for store in stores]
+    if not keys:
+        return []
+    cursors = db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku, ScrapeCursor.store.in_(keys),
+                                            ScrapeCursor.kind.in_(OPERATIONAL_KINDS)).all()
     sources = db.query(ProductSource).filter(
-        ProductSource.sku == sku, ProductSource.active.is_(True),
+        ProductSource.sku == sku, ProductSource.store.in_(keys), ProductSource.active.is_(True),
     ).all()
     if sellers:
         from services.seller_selection import seller_matches

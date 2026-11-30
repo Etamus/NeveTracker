@@ -75,7 +75,8 @@ def scope_cached_results(items, postal_code):
     return [value for _, value in ranked.values()]
 
 
-def run_quick_extraction(sku, db, postal_code=None, scope='all', stores=None, catalog_snapshots=None, sellers=None, listing_snapshots=None):
+def run_quick_extraction(sku, db, postal_code=None, scope='all', stores=None, catalog_snapshots=None, sellers=None, listing_snapshots=None, *, persist=True):
+    from crawlers.paged_discovery import valid_product_url
     from services.seller_selection import seller_matches
     from services.scraper_service import (
         _normalize_result, _save_result, _cached_sku_observations, _offer_identity, build_summary_from_cached_results,
@@ -130,6 +131,7 @@ def run_quick_extraction(sku, db, postal_code=None, scope='all', stores=None, ca
             future.cancel()
         raise
     seen = set()
+    collected = []
     for store, future in _completed_stores(futures, deadline):
         check_cancelled()
         if future is None:
@@ -142,19 +144,25 @@ def run_quick_extraction(sku, db, postal_code=None, scope='all', stores=None, ca
             for candidate in candidates:
                 check_cancelled()
                 try:
+                    if not valid_product_url(candidate.get('url'), store['key']):
+                        continue
                     if candidate.get('_seller_unknown'):
                         candidate = {**candidate, 'seller': 'Não informado'}
                     item = _normalize_result(candidate, sku, store['label'])
                     if not item or not seller_matches(sellers,item,store['key']):
                         continue
+                    item['source'] = store['label']
                     identity = _offer_identity(item)
                     if identity in seen:
                         continue
                     item['sku'] = sku
                     # Never relabel generic search-page logistics as a CEP quotation.
                     item = _scope_shipping(item, requested_zip)
-                    with db.begin_nested():
-                        processed += _save_result(item, db)
+                    if persist:
+                        with db.begin_nested():
+                            processed += _save_result(item, db)
+                    else:
+                        collected.append({**item, 'current_price': item.get('price')})
                     seen.add(identity)
                     fresh += 1
                 except Exception as exc:
@@ -163,11 +171,14 @@ def run_quick_extraction(sku, db, postal_code=None, scope='all', stores=None, ca
             errors.append({'store': store['key'], 'reason': str(exc)[:300]})
         if db.in_transaction():
             db.commit()
-    from services.store_registry import find_target_store
-    rows = list(_cached_sku_observations(db, sku, preferred_zip=requested_zip))
+    if not persist:
+        summary = build_summary_from_cached_results(collected, sku)
+        summary.update(fresh_count=fresh, processed_count=processed, mode='quick', limitations=errors)
+        return summary
+    rows = list(_cached_sku_observations(db, sku, preferred_zip=requested_zip, store_keys=keys))
     saved = _serialize_results(rows, db, resolve_redirects=False, fresh_after=started)
     saved = [_scope_shipping(item, requested_zip) for item in saved
-             if (store := find_target_store(item.get('source'))) and store['key'] in keys and seller_matches(sellers,item)]
+             if seller_matches(sellers,item)]
     summary = build_summary_from_cached_results(saved, sku)
     summary.update(fresh_count=fresh, processed_count=processed, mode='quick', limitations=errors)
     return summary

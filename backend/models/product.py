@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text, UniqueConstraint, Index, select, false
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text, UniqueConstraint, Index, select, exists, false
 from sqlalchemy.orm import relationship, deferred, aliased
 from database import Base
 from datetime import datetime
@@ -60,12 +60,19 @@ class PriceHistory(Base):
     product = relationship("Product", back_populates="prices")
 
 
-def latest_price_at_destination(candidate):
+def latest_price_at_destination(candidate, original_only=False):
     newer = aliased(PriceHistory)
-    return (select(newer.id).where(newer.product_id == candidate.product_id,
+    query = select(newer.id).where(newer.product_id == candidate.product_id,
         newer.destination_zip.is_not_distinct_from(candidate.destination_zip))
+    if original_only:
+        query = query.where(~is_navbar_copy(newer.id))
+    return (query
         .order_by(newer.timestamp.desc(), newer.id.desc()).limit(1)
         .correlate(candidate).scalar_subquery())
+
+
+def is_navbar_copy(price_id):
+    return exists().where(OfferObservation.legacy_price_id == price_id, OfferObservation.origin == 'navbar_copy')
 
 
 class KnownSku(Base):
@@ -159,6 +166,7 @@ class ExtractionSchedule(Base):
     repeat_every_hours = Column(Integer, default=0, nullable=False)
     force_refresh = Column(Boolean, default=True, nullable=False)
     only_stale = Column(Boolean, default=False, nullable=False)
+    execution_filters_json = Column(Text, nullable=True)
     last_run_key = Column(String, nullable=True)
     last_run = Column(DateTime, nullable=True)
     last_site_run = Column(DateTime, nullable=True)
@@ -272,6 +280,7 @@ class ScrapeCursor(Base):
 
 
 class CrawlerControl(Base):
+    priority_json = Column(Text, nullable=True)
     __tablename__ = "crawler_control"
 
     id = Column(Integer, primary_key=True, default=1)
@@ -317,6 +326,7 @@ class ExtractionJobItem(Base):
     last_update = Column(DateTime, nullable=True)
     results_json = deferred(Column(PackedJSONText(), nullable=True))
     progress_json = Column(Text, nullable=True)
+    plan_json = Column(Text, nullable=True)
     started_at = Column(DateTime, nullable=True)
     completed_at = Column(DateTime, nullable=True)
 

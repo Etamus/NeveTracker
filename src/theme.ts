@@ -8,5 +8,5 @@ export function resolveTheme(mode: ThemeMode) {
 }
 
 export function parseTheme(value: string | null | undefined): ThemeMode {
-  return value === "light" || value === "dark" ? value : "system";
+  return value === "system" || value === "dark" ? value : "light";
 }

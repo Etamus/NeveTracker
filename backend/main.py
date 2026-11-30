@@ -41,9 +41,9 @@ def _ensure_sqlite_columns():
         for table, columns in {
             'auth_users': {'logistics_postal_code': "VARCHAR(8) NOT NULL DEFAULT '01001000'"},
             'extraction_jobs': {'owner_user_id': 'INTEGER', 'api_with_scraping': 'BOOLEAN NOT NULL DEFAULT 1', 'postal_codes_json':'TEXT', 'stores_json':'TEXT','sellers_json':'TEXT'},
-            'extraction_job_items': {'progress_json':'TEXT','results_json':'TEXT','waiting_stores_json':'TEXT','resume_stores_json':'TEXT', 'store_phase':"VARCHAR(20) NOT NULL DEFAULT 'legacy'"},
-            'extraction_schedule': {'owner_user_id': 'INTEGER'},
-            'crawler_control': {'api_with_scraping': 'BOOLEAN NOT NULL DEFAULT 1','precise_sku_workers':'INTEGER NOT NULL DEFAULT 8','quick_sku_workers':'INTEGER NOT NULL DEFAULT 4','quote_workers':'INTEGER NOT NULL DEFAULT 12','quick_timeout_seconds':'INTEGER NOT NULL DEFAULT 5','discovery_stores_per_round':'INTEGER NOT NULL DEFAULT 3'},
+            'extraction_job_items': {'plan_json':'TEXT', 'progress_json':'TEXT','results_json':'TEXT','waiting_stores_json':'TEXT','resume_stores_json':'TEXT', 'store_phase':"VARCHAR(20) NOT NULL DEFAULT 'legacy'"},
+            'extraction_schedule': {'owner_user_id': 'INTEGER', 'execution_filters_json': 'TEXT'},
+            'crawler_control': {'priority_json':'TEXT', 'api_with_scraping': 'BOOLEAN NOT NULL DEFAULT 1','precise_sku_workers':'INTEGER NOT NULL DEFAULT 8','quick_sku_workers':'INTEGER NOT NULL DEFAULT 4','quote_workers':'INTEGER NOT NULL DEFAULT 12','quick_timeout_seconds':'INTEGER NOT NULL DEFAULT 5','discovery_stores_per_round':'INTEGER NOT NULL DEFAULT 3'},
         }.items():
             existing = {row[1] for row in connection.exec_driver_sql(f'PRAGMA table_info({table})')}
             for column, definition in columns.items():
@@ -255,6 +255,8 @@ if engine.dialect.name == "postgresql":
         connection.exec_driver_sql(
             "ALTER TABLE crawler_control ADD COLUMN IF NOT EXISTS hardware_acceleration BOOLEAN NOT NULL DEFAULT FALSE"
         )
+        for table, column in (('extraction_schedule', 'execution_filters_json'), ('crawler_control', 'priority_json'), ('extraction_job_items', 'plan_json')):
+            connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT')
 from services.availability_migration import ensure_nullable_price
 ensure_nullable_price(engine)
 

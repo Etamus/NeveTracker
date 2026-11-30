@@ -420,7 +420,7 @@ def _product_page_offer(candidate):
     }
 
 
-def _discover_product_pages(product_query):
+def _discover_product_pages(product_query, store_keys=None):
     try:
         session = create_resilient_session(pool_size=4)
         response = session.get(
@@ -435,6 +435,7 @@ def _discover_product_pages(product_query):
         return []
 
     soup = BeautifulSoup(response.text, "html.parser")
+    from crawlers.paged_discovery import valid_product_url
     candidates = []
     seen_urls = set()
     for result in soup.select(".result"):
@@ -443,25 +444,33 @@ def _discover_product_pages(product_query):
             continue
         destination = _duckduckgo_destination(link.get("href"))
         title = link.get_text(" ", strip=True)
+        store = find_target_store(destination, title)
         if (
             not destination
             or destination in seen_urls
-            or not find_target_store(destination, title)
+            or not store or not valid_product_url(destination, store["key"])
+            or store_keys is not None and store["key"] not in store_keys
         ):
             continue
         seen_urls.add(destination)
-        candidates.append((destination, title, product_query))
+        if store_keys is None:
+            candidates.append((destination, title, product_query))
+        else:
+            # The precise collector verifies the PDP and reads individual sellers.
+            # Keep the search link as a candidate without fetching the PDP twice.
+            candidates.append({"url": destination, "name": title, "source": store["label"],
+                               "_seller_unknown": True, "_requires_pdp_verification": True})
         if len(candidates) >= 12:
             break
 
-    if not candidates:
-        return []
+    if store_keys is not None or not candidates:
+        return candidates
     with ThreadPoolExecutor(max_workers=min(6, len(candidates))) as executor:
         products = list(executor.map(_product_page_offer, candidates))
     return [product for product in products if product]
 
 
-def _fetch_results(product_query):
+def _fetch_results(product_query, store_keys=None):
     variants = (
         {"q": product_query, "FORM": "SHOPTB"},
         {"q": product_query, "FORM": "SHOPTB", "mkt": "pt-BR"},
@@ -478,25 +487,29 @@ def _fetch_results(product_query):
             if response.status_code != 200:
                 continue
             products = _parse_results(response.text, product_query)
+            if store_keys is not None:
+                from crawlers.paged_discovery import valid_product_url
+                products = [item for item in products if (store := find_target_store(item["url"], item["source"]))
+                            and store["key"] in store_keys and valid_product_url(item["url"], store["key"])]
             if products:
                 return products
         except Exception as exc:
             print(f"Bing Shopping falhou: {exc}")
-    return _discover_product_pages(product_query)
+    return _discover_product_pages(product_query, store_keys)
 
 
 @cached(
     RESULT_CACHE,
-    key=lambda product_query: hashkey(product_query.strip().lower()),
+    key=lambda product_query, store_keys=None: hashkey(product_query.strip().lower(), store_keys),
     lock=CACHE_LOCK,
 )
-def search_bing_shopping(product_query: str):
+def search_bing_shopping(product_query: str, *, store_keys=None):
     """Discover supplemental shopping offers without credentials or paid APIs."""
     if not product_query.strip():
         return []
-    products = _fetch_results(product_query.strip())
+    products = _fetch_results(product_query.strip(), store_keys)
     if products:
         print(f"Bing Shopping retornou {len(products)} ofertas complementares.")
     else:
         print("Bing Shopping sem retorno; mantendo fontes diretas e comparadores.")
-    return sorted(products, key=lambda product: (product["source"], product["price"]))
+    return sorted(products, key=lambda product: (product["source"], product.get("price") or 0))

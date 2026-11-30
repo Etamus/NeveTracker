@@ -421,6 +421,7 @@ def _sortable_price(item):
 
 
 def _normalize_result(item, product_query, store_label=None):
+    from services.store_registry import excluded_store_url
     name = (item.get("name") or "").strip()
     url = (item.get("url") or "").strip()
     store = store_label or (item.get("store") or "").strip() or "Loja"
@@ -431,7 +432,7 @@ def _normalize_result(item, product_query, store_label=None):
 
     price = number(item.get("price"))
 
-    if not name or not url or (price is None and offer_available(item)):
+    if not name or not url or excluded_store_url(url) or (price is None and offer_available(item)):
         return None
 
     if re.search(r'\b(?:garantia estendida|seguro garantia|servico de instalacao)\b', _normalize_text(name)):
@@ -487,13 +488,16 @@ def _normalize_result(item, product_query, store_label=None):
 
 def _offer_url_identity(url):
     parsed_url = urlsplit(url)
+    identity_fields = {
+        "item_id", "wid", "pdp_filters", "offer_id", "oid", "seller", "seller_id",
+        "shop_id", "m", "smid", "variant", "skuid", "idsku", "sc",
+    }
+    if parsed_url.hostname in {"shopee.com.br", "www.shopee.com.br"}:
+        identity_fields.update({"model_id", "modelid", "variation_id", "variationid", "tier_index", "sku_id"})
     identity_params = [
         (key, value)
         for key, value in parse_qsl(parsed_url.query, keep_blank_values=False)
-        if key.lower()
-        in {
-            "item_id", "wid", "pdp_filters", "offer_id", "oid", "seller", "seller_id", "shop_id", "m", "smid", "variant", "skuid", "idsku", "sc"
-        }
+        if key.lower() in identity_fields
     ]
     return urlunsplit(
         (
@@ -1126,8 +1130,9 @@ def _price_detail_values(item, cached=False):
 
 
 def _previous_offer(db, item):
+    from models.product import is_navbar_copy
     rows = db.query(PriceHistory.id, PriceHistory.product_id, PriceHistory.source,
-                    PriceHistory.store, PriceHistory.destination_zip).filter(PriceHistory.url == item['url'])
+                    PriceHistory.store, PriceHistory.destination_zip).filter(PriceHistory.url == item['url'], ~is_navbar_copy(PriceHistory.id))
     if item.get('sku'):
         rows = rows.join(Product, Product.id == PriceHistory.product_id).filter(Product.sku == item['sku'])
     expected_seller = seller_scope_key(item)
@@ -1287,12 +1292,19 @@ def _cached_sku_items_by_store(db: Session, sku: str):
     return cached
 
 
-def _cached_sku_observations(db, sku, preferred_zip=None):
+def _cached_sku_observations(db, sku, preferred_zip=None, store_keys=None):
+    from crawlers.paged_discovery import valid_product_url
+    from services.store_registry import find_target_store
+    if store_keys is not None and not store_keys:
+        return
     known = db.query(KnownSku).filter(KnownSku.sku == sku).first()
     identity = ProductIdentity(sku=sku, model=getattr(known, "model", None) or sku,
                                ean=getattr(known,'ean',None),mpn=getattr(known,'mpn',None),
                                name=getattr(known, "description", None), brand=getattr(known, "brand", None))
-    sources = {(source.url, source.seller): source for source in db.query(ProductSource).filter(ProductSource.sku == sku).all()}
+    source_query = db.query(ProductSource).filter(ProductSource.sku == sku)
+    if store_keys is not None:
+        source_query = source_query.filter(ProductSource.store.in_(store_keys))
+    sources = {(source.url, source.seller): source for source in source_query}
     from sqlalchemy.orm import aliased
     latest = aliased(PriceHistory)
     newest = db.query(latest.id).filter(latest.product_id == Product.id).order_by(
@@ -1307,10 +1319,15 @@ def _cached_sku_observations(db, sku, preferred_zip=None):
                                      latest.destination_zip == '')).limit(1).scalar_subquery()
         latest_id = func.coalesce(local_id, latest_id)
     # Hydrate the latest row only, rather than each product's entire history.
+    from services.store_registry import excluded_store_rows
     for product, price in db.query(Product, PriceHistory).join(
-        PriceHistory, PriceHistory.id == latest_id).filter(Product.sku == sku):
+        PriceHistory, PriceHistory.id == latest_id).filter(Product.sku == sku, ~excluded_store_rows(PriceHistory.source, PriceHistory.url)):
         if not price or (number(price.price) is None and offer_available({'availability': price.availability})):
             continue
+        if store_keys is not None:
+            store = find_target_store(price.source or price.store)
+            if not store or store['key'] not in store_keys or not valid_product_url(price.url, store['key']):
+                continue
         source = sources.get((_offer_url_identity(price.url), price.store))
         if source and source.validation_status in HIDDEN_CURRENT_SOURCE_STATUSES:
             continue
@@ -1587,6 +1604,11 @@ def _run_all_scrapers(product_query: str, db: Session, postal_code=None, scope="
             item.get("store"),
             item.get("url"),
         )
+        if not store or store['key'] not in selected_store_keys:
+            continue
+        from services.precise_extraction import _valid_store_url
+        if not _valid_store_url(item.get('url'), store['key']):
+            continue
         normalized = _normalize_result(
             item,
             product_query,

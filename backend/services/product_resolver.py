@@ -49,6 +49,9 @@ def appliance_kind(value):
     return min(found)[1] if found else None
 
 
+BUNDLE_MISMATCH = "Combo de produtos diferente do eletrodoméstico individual pesquisado."
+
+
 def appliance_match_error(identity, candidate):
     """A compatible spare part must not be mistaken for a complete appliance."""
     expected=appliance_kind(identity.name)
@@ -64,7 +67,14 @@ def appliance_match_error(identity, candidate):
         ):
             if re.fullmatch(pattern,code):expected=kind;break
     if not expected:return None
-    title=normalize_text(candidate.get('name') or candidate.get('title'))
+    raw_title = candidate.get('name') or candidate.get('title') or ''
+    title = normalize_text(raw_title)
+    if title.startswith("combo ") and not normalize_text(identity.name).startswith("combo "):
+        models = set(re.findall(r"\b[a-z]{2,4}\d{2}[a-z][a-z0-9]*\b", title))
+        extra_appliance = re.search(r"\b(?:e|mais) (?:adega|geladeira|lavadora|lava loucas|fogao|freezer)\b",
+                                    normalize_text(str(raw_title).replace("+", " mais ")))
+        if len(models) >= 2 or extra_appliance:
+            return BUNDLE_MISMATCH
     if not title:return None
     if re.match(SPARE_PART_HEADING,title):
         return 'Peça ou acessório compatível não é o eletrodoméstico solicitado.'

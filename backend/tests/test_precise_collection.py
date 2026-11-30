@@ -100,6 +100,25 @@ class PreciseCollectionTests(unittest.TestCase):
             self.assertEqual(sources['B'].product_id, product.id)
             self.assertEqual(_bootstrap_existing_sources(db, self.identity, [product]), 0)
 
+    def test_historical_labels_cannot_seed_other_domains_or_unselected_stores(self):
+        from models.product import PriceHistory, Product
+        from services.precise_extraction import _bootstrap_existing_sources
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
+        with sessionmaker(bind=engine)() as db:
+            product = Product(sku=self.identity.sku, name="Sensor W10531315")
+            db.add(product)
+            db.flush()
+            for url, label in [("https://outside.example/sensor", "Dufrio"),
+                               ("https://www.brastemp.com.br/sensor", "Brastemp"),
+                               ("https://www.dufrio.com.br/sensor", "Dufrio")]:
+                db.add(PriceHistory(product_id=product.id, url=url, source=label, store=label, price=10))
+            db.commit()
+            self.assertEqual(_bootstrap_existing_sources(db, self.identity, [product], {"dufrio"}), 1)
+            self.assertEqual(db.query(ProductSource).one().url, "https://www.dufrio.com.br/sensor")
+            self.assertEqual(db.query(PriceHistory).count(), 3)
+
     def test_variant_bootstrap_reuses_only_confirmed_sources_in_selected_stores(self):
         from services.precise_extraction import _bootstrap_existing_sources
         engine = create_engine('sqlite://')
@@ -197,12 +216,19 @@ class PreciseCollectionTests(unittest.TestCase):
         self.assertEqual([source.validation_status for source in sources], ['not_found'] * 3)
 
     def test_discovery_batch_rotates_recently_attempted_store(self):
-        db = Mock()
-        db.query.return_value.filter.return_value.all.return_value = [("amazon", datetime.utcnow())]
+        from models.product import ScrapeCursor
+        engine = create_engine('sqlite://')
+        self.addCleanup(engine.dispose)
+        Base.metadata.create_all(engine)
         stores = [{"key": key} for key in (
             "amazon", "magalu", "shopee", "dufrio", "friolar", "mg_parts",
         )]
-        batch = _discovery_batch(db, "W10531315", stores)
+        with sessionmaker(bind=engine)() as db:
+            db.add(ScrapeCursor(sku="W10531315", store="amazon", kind="search", key="W10531315",
+                                next_url="https://www.amazon.com.br/s?k=W10531315",
+                                last_attempted_at=datetime.utcnow()))
+            db.commit()
+            batch = _discovery_batch(db, "W10531315", stores)
         self.assertEqual([store["key"] for store in batch], [
             "magalu", "shopee", "dufrio",
         ])

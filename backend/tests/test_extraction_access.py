@@ -185,16 +185,39 @@ class ExtractionAccessTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code,401)
             self.assertEqual(self.client.get(path,headers=self.headers('VIEWER')).status_code,200)
 
+    def test_viewer_search_appends_exact_postal_with_original_quote_and_manager_does_not_write(self):
+        from models.product import OfferObservation
+        stamp = datetime(2026, 11, 20, 12)
+        with self.sessions() as db:
+            product = Product(sku='W11509387', name='Filtro W11509387', brand='Brastemp', category='Filtros')
+            db.add(product); db.flush()
+            for cep in ('01001000', '30130003'):
+                db.add(PriceHistory(product_id=product.id, price=100, store='Dufrio', source='Dufrio', url='https://www.dufrio.com.br/item',
+                                    timestamp=stamp, destination_zip=cep, shipping_cost=0, logistics_captured_at=stamp))
+            db.commit()
+        params = {'q': 'W11509387', 'postal_codes': '01001-000'}
+        manager = self.client.get('/products/search', params=params, headers=self.headers('ALICE')).json()['results']
+        viewer = self.client.get('/products/search', params=params, headers=self.headers('VIEWER')).json()['results']
+        self.assertEqual(len(manager), 1); self.assertEqual(len(viewer), 1)
+        self.assertEqual(viewer[0]['destination_zip'], '01001000')
+        self.assertEqual(viewer[0]['shipping_cost'], 0)
+        self.assertNotEqual(manager[0]['last_update'], viewer[0]['last_update'])
+        later_manager = self.client.get('/products/search', params=params, headers=self.headers('ADMIN_A')).json()['results']
+        self.assertEqual(later_manager[0]['last_update'], manager[0]['last_update'])
+        with self.sessions() as db:
+            self.assertEqual(db.query(PriceHistory).count(), 3)
+            self.assertEqual(db.query(PriceHistory).filter(PriceHistory.timestamp == stamp).count(), 2)
+            self.assertEqual(db.query(OfferObservation.origin).scalar(), 'navbar_copy')
+
     def test_logged_in_users_can_search_new_content_but_guests_cannot(self):
         result={'results':[{'sku':None,'name':'Produto novo','store':'Dufrio','source':'Dufrio','url':'https://www.dufrio.com.br/novo.html','current_price':123}], 'comparison':[], 'stores':[]}
         for name in ('ALICE','BOB','VIEWER'):
-            with patch('routes.products.run_all_scrapers',return_value=result) as scrape:
+            with patch('routes.products._quick_navbar_results',return_value=result['results']) as scrape:
                 response=self.client.get('/products/search',params={'q':'Produto fora do banco'},headers=self.headers(name))
                 self.assertEqual(response.status_code,200,response.text)
                 self.assertEqual(response.json()['results'][0]['current_price'],123)
                 scrape.assert_called_once()
-                self.assertEqual(scrape.call_args.kwargs['postal_code'],'01001000')
-                self.assertFalse(scrape.call_args.kwargs['persist'])
+                self.assertEqual(scrape.call_args.args[3],['01001000'])
         with patch('routes.products.run_all_scrapers') as scrape:
             self.assertEqual(self.client.get('/products/search',params={'q':'Produto fora do banco'}).json()['results'],[])
             self.assertEqual(self.client.get('/products/search',params={'q':'Produto fora do banco'},headers={'Authorization':'Bearer invalid'}).status_code,401)
@@ -211,19 +234,43 @@ class ExtractionAccessTests(unittest.TestCase):
             self.assertIsNone(db.query(KnownSku).filter_by(sku='W12345678').first())
 
     def test_live_exact_sku_search_does_not_register_material(self):
-        with patch('routes.products.run_all_scrapers', return_value={'results': [], 'comparison': [], 'stores': []}) as scrape:
+        with patch('routes.products._quick_navbar_results', return_value=[]) as scrape:
             response = self.client.get('/products/search?q=W12345678', headers=self.headers('ALICE'))
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertFalse(scrape.call_args.kwargs['persist'])
+            self.assertEqual(scrape.call_args.args[2:], ('W12345678', ['01001000']))
         with self.sessions() as db:
             self.assertIsNone(db.query(KnownSku).filter_by(sku='W12345678').first())
 
-    def test_live_navbar_search_respects_other_users_extraction(self):
-        queue.enqueue_extraction_job(['W11509387'],owner_user_id=self.tokens['ALICE'][0])
-        with patch('routes.products.run_all_scrapers') as scrape:
+    def test_live_navbar_search_joins_other_users_extraction_as_an_isolated_quick_item(self):
+        job = queue.enqueue_extraction_job(['W11509387'], mode='precise', stores=['magalu'], owner_user_id=self.tokens['ALICE'][0])
+        with patch('routes.products._quick_navbar_results') as scrape:
             response=self.client.get('/products/search?q=ProdutoNovo',headers=self.headers('BOB'))
-            self.assertEqual(response.status_code,409)
+            self.assertEqual(response.status_code,200)
             scrape.assert_not_called()
+        item_id = response.json()['lookup_id']
+        options = queue._mark_item_running(job['id'], item_id)
+        self.assertEqual(options['mode'], 'quick')
+        self.assertEqual(options['stores'], [])
+        self.assertEqual(options['postal_codes'], ['01001000'])
+        self.assertEqual(queue.get_extraction_job(job['id'])['mode'], 'precise')
+        self.assertEqual(self.client.get(f'/products/search/lookup/{item_id}', headers=self.headers('ALICE')).status_code, 404)
+
+    def test_scheduler_reuses_the_latest_saved_execution_filters(self):
+        from services.extraction_scheduler import _run_cycle, _schedule_snapshot
+        with self.sessions() as db:
+            db.query(KnownSku).filter_by(sku='W11509387').one().cluster = 'Frio'
+            db.add(KnownSku(sku='W11199342',cluster='Outro')); db.commit()
+        headers = self.headers('ALICE')
+        initial = {'skus': ['W11509387', 'W11199342'], 'cluster': 'Frio', 'postal_codes': ['01001000'], 'stores': ['magalu']}
+        self.assertEqual(self.client.put('/products/schedule', headers=headers, json={'enabled': True,'execution_filters':initial}).status_code, 200)
+        latest = {**initial, 'stores': ['dufrio'], 'sellers': {'dufrio': ['Dufrio']}, 'postal_codes': ['30130003']}
+        self.assertTrue(self.client.put('/products/schedule/execution', headers=headers, json=latest).json()['saved'])
+        with patch('services.extraction_scheduler.SessionLocal', self.sessions):
+            snapshot = _schedule_snapshot()
+            job = _run_cycle('01001000','2026-11-26-0900',True,owner_user_id=snapshot['owner_user_id'],execution_filters=snapshot['execution_filters'])
+        details = queue.get_extraction_job(job['id'], include_items=True)
+        self.assertEqual([item['sku'] for item in details['items']], ['W11509387'])
+        self.assertEqual((job['stores'],job['sellers'],job['postal_codes']), (['dufrio'],{'dufrio':['Dufrio']},['30130003']))
 
     def test_scheduler_runs_at_local_time_once_and_processed_by_real_queue(self):
         with self.sessions() as db:

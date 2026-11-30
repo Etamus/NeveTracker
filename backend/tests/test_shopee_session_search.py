@@ -40,6 +40,14 @@ class ShopeeSessionSearchTests(unittest.TestCase):
                'rows':[{'item_basic':{'name':'Gabinete Gamer Preto'}}]}
         with patch('services.shopee_live_search.read_state',return_value=state):
             self.assertFalse(evidence('shopee',MagicMock(),'BLF61AR'))
+            state['result_term']='Outro SKU'
+            self.assertFalse(evidence('shopee',MagicMock(),'BLF61AR'))
+            state['result_term']='BLF61AR'
+            self.assertTrue(evidence('shopee',MagicMock(),'BLF61AR'))
+            state['blocked']=True
+            self.assertFalse(evidence('shopee',MagicMock(),'BLF61AR'))
+            state.pop('result_term')
+            state['blocked']=False
             state['rows']=[{'item_basic':{'name':'Lava Louças Brastemp BLF61AR'}}]
             self.assertTrue(evidence('shopee',MagicMock(),'BLF61AR'))
             state.update(rows=[],empty=True)
@@ -58,6 +66,12 @@ class ShopeeSessionSearchTests(unittest.TestCase):
                     def call(self,method,**kwargs):return {'result':{'value':page.evaluate(kwargs['expression'])}}
                 state=read_state(Adapter())
                 self.assertTrue(state['empty']);self.assertFalse(state['blocked'])
+                page.set_content("""Resultado da pesquisa para 'BWJ14ABBNA'
+                    <div class="shopee-search-item-result__item">
+                    <a style="display:contents" href="/product/11/22"><span>Outro modelo</span></a></div>""")
+                self.assertEqual(read_state(Adapter())['result_term'],'BWJ14ABBNA')
+                page.locator('.shopee-search-item-result__item').evaluate("e => e.hidden = true")
+                self.assertIsNone(read_state(Adapter())['result_term'])
             finally:browser.close()
 
     @patch('services.shopee_page_transport.ensure_account_browser',return_value='http://127.0.0.1:9472')

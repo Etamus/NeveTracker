@@ -13,6 +13,25 @@ from services import extraction_queue
 
 
 class ExtractionQueueTests(unittest.TestCase):
+    def test_priorities_run_first_and_leave_the_other_store_in_quick_mode(self):
+        from models.product import CrawlerControl
+        import json
+        priority, other = self._skus(2)
+        with self.session_factory() as db:
+            db.add(CrawlerControl(id=1, priority_json=json.dumps({'priority_skus': [priority], 'priority_stores': ['magalu']})))
+            db.commit()
+        job = extraction_queue.enqueue_extraction_job([other, priority], mode='precise', stores=['magalu', 'dufrio'])
+        with self.session_factory() as db:
+            ids = {row.sku: row.id for row in db.query(ExtractionJobItem).filter_by(job_id=job['id'])}
+        first, _ = extraction_queue._job_item_ids(job['id'])
+        self.assertIn(ids[priority], first)
+        options = extraction_queue._mark_item_running(job['id'], ids[other])
+        self.assertEqual((options['mode'], options['stores']), ('precise', ['magalu']))
+        extraction_queue._finish_item(job['id'], ids[other], {'status': 'updated'})
+        options = extraction_queue._mark_item_running(job['id'], ids[other])
+        self.assertEqual((options['mode'], options['stores']), ('quick', ['dufrio']))
+        options = extraction_queue._mark_item_running(job['id'], ids[priority])
+        self.assertEqual((options['mode'], set(options['stores'])), ('precise', {'magalu', 'dufrio'}))
     def test_observed_material_progress_uses_only_requested_skus_stores_and_postals(self):
         from services.scraper_service import _save_result
         sku=self._skus(1)[0]

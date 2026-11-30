@@ -14,6 +14,19 @@ class QuickExtractionTests(unittest.TestCase):
         self.offer=dict(name='Sensor W10531315',sku='W10531315',price=42,source='Dufrio',store='Dufrio',url='https://www.dufrio.com.br/sensor-w10531315')
 
     @patch('services.quick_extraction.first_page')
+    def test_quick_requires_the_selected_product_domain_even_in_preview(self, search):
+        search.return_value = [
+            {**self.offer, 'url': 'https://unrelated.example/sensor'},
+            {**self.offer, 'url': 'https://www.dufrio.com.br/catalogsearch/result/?q=W10531315'},
+            {**self.offer, 'source': 'Magazine Luiza', 'seller': 'Loja A'},
+        ]
+        for persist in (False, True):
+            result = run_quick_extraction('W10531315', self.db, stores=['dufrio'], persist=persist)
+            self.assertEqual(result['fresh_count'], 1)
+            self.assertEqual([(r['source'], r['store']) for r in result['results']], [('Dufrio', 'Loja A')])
+        self.assertEqual(self.db.query(PriceHistory).one().url, self.offer['url'])
+
+    @patch('services.quick_extraction.first_page')
     @patch('services.offer_enrichment.enrich_offer',side_effect=AssertionError('Quick must not enrich PDPs'))
     def test_quick_saves_valid_listings_without_enrichment_or_wrong_materials(self,enrich,search):
         search.return_value=[self.offer,{**self.offer,'name':'Sensor W11199342','sku':'W11199342','url':'https://www.dufrio.com.br/other'}]

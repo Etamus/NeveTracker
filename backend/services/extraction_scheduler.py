@@ -1,5 +1,6 @@
 import threading
 import time
+import json
 from datetime import datetime, timedelta, timezone
 from database import SessionLocal
 from models.product import CrawlerControl, ExtractionSchedule, ExtractionJob, KnownSku
@@ -54,6 +55,7 @@ def _schedule_snapshot():
             "repeat_every_hours": min(12, max(0, schedule.repeat_every_hours or 0)),
             "force_refresh": schedule.force_refresh,
             "only_stale": schedule.only_stale,
+            "execution_filters": json.loads(schedule.execution_filters_json) if schedule.execution_filters_json else None,
             "last_run_key": schedule.last_run_key,
             "mode": (
                 db.query(CrawlerControl.default_mode)
@@ -107,7 +109,7 @@ def _known_skus():
         db.close()
 
 
-def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=False, owner_user_id=None, api_with_scraping=True):
+def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=False, owner_user_id=None, api_with_scraping=True, execution_filters=None):
     with SessionLocal() as db:
         active = db.query(ExtractionJob).filter(
             ExtractionJob.schedule_run_key == run_key,
@@ -115,7 +117,19 @@ def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=Fal
         ).first()
         if active:
             return None
-    skus = _known_skus()
+    options = {}
+    if execution_filters is not None:
+        from routes.products import execution_materials
+        from schemas.product import SkuBatchRequest
+        payload = SkuBatchRequest.model_validate(execution_filters)
+        if payload.skus or payload.cluster:
+            with SessionLocal() as db:
+                skus = execution_materials(db, payload)
+        else:
+            skus = _known_skus()
+        options = dict(postal_codes=payload.postal_codes, stores=payload.stores, sellers=payload.sellers)
+    else:
+        skus = _known_skus()
     if not skus:
         # Record a completed evaluation so an empty slot is not retried
         # every 30 seconds.
@@ -137,6 +151,7 @@ def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=Fal
         schedule_run_key=run_key,
         owner_user_id=owner_user_id,
         api_with_scraping=api_with_scraping,
+        **options,
     )
     print(
         f" LOG: Agendamento enfileirado para {len(skus)} SKUs "
@@ -158,6 +173,7 @@ def _tick():
         schedule.get("only_stale", False),
         schedule.get('owner_user_id'),
         schedule.get('api_with_scraping', True),
+        **({'execution_filters': schedule['execution_filters']} if schedule.get('execution_filters') is not None else {}),
     )
 
 

@@ -19,7 +19,9 @@ STATE_SCRIPT=r'''(() => {
  for(let up=0;fiber&&up<15;up++,fiber=fiber.return)walk(fiber.memoizedProps,0,new Set());}
  const text=document.body?.innerText||'';
  const searches=performance.getEntriesByType('resource').filter(e=>/\/api\/v4\/(search|recommend)/.test(e.name));
- return JSON.stringify({rows,url:location.href,observed_at:Math.max(performance.timeOrigin,...searches.map(e=>performance.timeOrigin+e.responseEnd)),empty:/n[aã]o encontramos(?: nenhum)? resultados?|nenhum resultado(?: foi)? encontrado|n[aã]o foram encontrados resultados/i.test(text),
+ const resultTerm=text.match(/resultado(?:s)? da (?:pesquisa|busca) para\s+['"“]([^'"”\n]+)['"”]/i)?.[1];
+ const resultCard=document.querySelector('.shopee-search-item-result__item a[href*="-i."], .shopee-search-item-result__item a[href*="/product/"]');
+ return JSON.stringify({rows,url:location.href,result_term:resultCard?.closest('.shopee-search-item-result__item')?.getClientRects().length ? resultTerm : null,observed_at:Math.max(performance.timeOrigin,...searches.map(e=>performance.timeOrigin+e.responseEnd)),empty:/n[aã]o encontramos(?: nenhum)? resultados?|nenhum resultado(?: foi)? encontrado|n[aã]o foram encontrados resultados/i.test(text),
  blocked:/\/verify\/|\/buyer\/login/.test(location.href)||/verifique sua identidade|atividade incomum|captcha/i.test(text),
  current:document.querySelector('.shopee-mini-page-controller__current')?.innerText,
  total:document.querySelector('.shopee-mini-page-controller__total')?.innerText});
