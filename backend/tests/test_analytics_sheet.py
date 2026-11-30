@@ -83,6 +83,12 @@ class AnalyticsSheetTests(unittest.TestCase):
         self.db.add(ProductSource(sku=product.sku, store='magalu', url='https://example.test/rejected',
                                   seller='Bad', validation_status='invalid_match'))
         self.db.add(KnownSku(sku='NO OFFERS', description='No confirmed listing'))
+        excluded = Product(sku='EXCLUDED-123', name='Material de loja excluída')
+        self.db.add(excluded)
+        self.db.flush()
+        self.db.add(PriceHistory(product_id=excluded.id, source='Americanas', store='Seller',
+                                 url='https://www.americanas.com.br/example', price=1,
+                                 timestamp=timestamp + timedelta(days=1)))
         self.db.commit()
         query = {'date_order': 'desc', 'page_size': 1}
         offers = self.client.get('/products/analytics/sheet', params=query).json()

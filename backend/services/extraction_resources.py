@@ -27,6 +27,7 @@ DEFAULTS = {
 _settings = dict(DEFAULTS)
 _condition = threading.Condition()
 _active = Counter()
+_optional_active = Counter()
 _local = threading.local()
 _peak = 0
 _hardware = {'cpu_percent': 0.0, 'available_memory_mb': 0, 'logical_cpus': os.cpu_count() or 1}
@@ -193,6 +194,25 @@ def _release(key):
         if not _active[key]:
             del _active[key]
         _condition.notify_all()
+
+
+@contextmanager
+def optional_request_slot(key):
+    """Leave at least one slot for primary collection, even across concurrent SKUs."""
+    check_cancelled()
+    with _condition:
+        reserved = (_optional_active[key] + 1 < _settings['concurrent_requests_per_domain']
+                    and sum(_optional_active.values()) + 1 < effective_workers('quote_workers')
+                    and _reserve(key))
+        if reserved:
+            _optional_active[key] += 1
+    try:
+        yield reserved
+    finally:
+        if reserved:
+            with _condition:
+                _optional_active[key] -= 1
+                _release(key)
 
 
 @contextmanager

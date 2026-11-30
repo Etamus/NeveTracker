@@ -40,6 +40,44 @@ HTTP_STORES = (
 
 
 class PreciseCollectionTests(unittest.TestCase):
+    def test_marketplace_pages_overlap_across_stores_and_respect_each_limit(self):
+        from threading import Event, Lock
+        from time import sleep
+        from types import SimpleNamespace
+        from services.precise_extraction import _marketplace_product_results
+        groups = {store: [SimpleNamespace(id=offset+i, store=store, url=f'https://example.test/{offset+i}')
+                          for i in range(4)] for store, offset in [('shopee', 1), ('mercado_livre', 5)]}
+        flags = {store: Event() for store in groups}
+        active = dict.fromkeys(groups, 0)
+        peaks = active.copy()
+        lock = Lock()
+
+        def read(source, _identity, cep, _timeout):
+            store = source.store
+            other = 'shopee' if store == 'mercado_livre' else 'mercado_livre'
+            with lock:
+                active[store] += 1
+                peaks[store] = max(peaks[store], active[store])
+            try:
+                flags[store].set()
+                if not flags[other].wait(3):
+                    raise TimeoutError('Stores ran sequentially')
+                sleep(.02)
+                return {'url': source.url, 'destination_zip': cep, 'status': 'OK'}
+            finally:
+                with lock:
+                    active[store] -= 1
+
+        with patch('services.extraction_resources.effective_workers', return_value=4), patch(
+                'services.marketplace_intervention.enabled', return_value=False), patch(
+                'services.precise_extraction.collect_product_source', side_effect=read):
+            results = _marketplace_product_results(groups, None, '01001000', SimpleNamespace(
+                concurrent_requests_per_domain=2, request_timeout_seconds=10))
+        self.assertEqual(set(results), set(range(1, 9)))
+        for i, row in results.items():
+            self.assertEqual(row, {'url': f'https://example.test/{i}', 'destination_zip':'01001000', 'status':'OK'})
+        self.assertEqual(peaks, {'shopee':1, 'mercado_livre':2})
+
     def setUp(self):
         from tempfile import TemporaryDirectory
         folder = TemporaryDirectory()
@@ -698,10 +736,10 @@ class PreciseCollectionTests(unittest.TestCase):
     @patch("services.precise_extraction.discover_html_pages", return_value=[])
     @patch("services.precise_extraction.upsert_product_source")
     @patch("services.precise_extraction._direct_candidates")
-    def test_direct_discovery_keeps_more_than_one_hundred_sellers(
+    def test_public_discovery_keeps_more_than_one_hundred_sellers(
         self, direct, upsert, _html, _seller_pages,
     ):
-        direct.return_value = [
+        _html.return_value = [
             {
                 "name": "Sensor W10531315", "seller": f"Seller {index}",
                 "url": f"https://produto.mercadolivre.com.br/MLB-{index + 100000}",

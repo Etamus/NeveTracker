@@ -19,7 +19,6 @@ from services.offer_enrichment import enrich_offers, normalize_postal_code
 from services.bing_shopping import search_bing_shopping
 from services.external_market_providers import run_external_market_provider
 from services.integration_settings import (
-    get_runtime_provider_settings,
     get_search_provider_names,
     should_run_provider,
 )
@@ -258,7 +257,6 @@ VARIANT_SCRAPERS = {
     "scrape_leroy",
     "scrape_mercadoLivre",
     "scrape_shopee",
-    "search_mercado_livre",
 }
 
 OFFER_DETAIL_FIELDS = (
@@ -1377,22 +1375,7 @@ def _run_store_scrapers(store_config, product_query):
         return store_results
     query_variants = _query_variants(product_query)
     scraper_functions = store_config.get("direct_scrapers", ())
-    mercado_livre_mode = "always"
-    if store_config.get("key") == "mercado_livre":
-        mercado_livre_mode = get_runtime_provider_settings("mercado_livre")["usage_mode"]
-        if mercado_livre_mode == "fallback":
-            scraper_functions = tuple(sorted(
-                scraper_functions,
-                key=lambda scraper: scraper.__name__ == "search_mercado_livre",
-            ))
-
     for scraper_func in scraper_functions:
-        if (
-            scraper_func.__name__ == "search_mercado_livre"
-            and mercado_livre_mode == "fallback"
-            and store_results
-        ):
-            continue
         normalized_results = []
         variants = (
             query_variants

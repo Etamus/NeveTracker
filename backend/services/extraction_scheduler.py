@@ -111,11 +111,10 @@ def _known_skus():
 
 def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=False, owner_user_id=None, api_with_scraping=True, execution_filters=None):
     with SessionLocal() as db:
-        active = db.query(ExtractionJob).filter(
+        existing = db.query(ExtractionJob.id).filter(
             ExtractionJob.schedule_run_key == run_key,
-            ExtractionJob.status.in_(("queued", "running", "waiting_access", "paused")),
         ).first()
-        if active:
+        if existing:
             return None
     options = {}
     if execution_filters is not None:
@@ -135,7 +134,7 @@ def _run_cycle(postal_code, run_key, force_refresh, mode="quick", only_stale=Fal
         # every 30 seconds.
         with SessionLocal() as db:
             schedule = db.query(ExtractionSchedule).filter_by(id=1).first()
-            if schedule:
+            if schedule and (not schedule.last_run_key or schedule.last_run_key < run_key):
                 schedule.last_run_key = run_key
                 schedule.last_run = datetime.utcnow()
                 db.commit()

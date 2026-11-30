@@ -99,7 +99,11 @@ class KnownSku(Base):
 
 class LeadTimeQuote(Base):
     __tablename__ = 'lead_time_quotes'
-    __table_args__ = (Index('ix_quote_sku_captured', 'sku', 'captured_at', 'status'),)
+    __table_args__ = (
+        Index('ix_quote_sku_captured', 'sku', 'captured_at', 'status'),
+        Index('ix_quote_sku_status_cep', 'sku', 'status', 'postal_code'),
+        Index('ix_quote_cep_uf', 'postal_code', 'uf'),
+    )
     id = Column(Integer, primary_key=True)
     quote_key = Column(String, unique=True, nullable=False, index=True)
     sku = Column(String, nullable=False, index=True)

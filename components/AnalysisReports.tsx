@@ -12,7 +12,6 @@ import { StyledSelect } from "./StyledSelect";
 import PaginationFooter from "./PaginationFooter";
 import { getApiBaseUrl } from "./HeroSection/viewModel";
 import { navbarSkus } from "../src/skuSelection";
-import { STORE_OPTIONS } from "../src/preferences";
 import { useCurrencyFormatter } from "../src/useCurrencyFormatter";
 import { downloadExcel } from "../src/download";
 
@@ -45,9 +44,9 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
     const timer = window.setTimeout(() => setAppliedSearch(searchText), 250);
     return () => window.clearTimeout(timer);
   }, [searchText, appliedSearch]);
-  const [left, setLeft] = useState("Brastemp");
-  const [right, setRight] = useState("Electrolux");
-  const [options, setOptions] = useState<{ sources: string[]; brands: string[] }>({ sources: [], brands: [] });
+  const [preferredLeft, setLeft] = useState("Brastemp");
+  const [preferredRight, setRight] = useState("Electrolux");
+  const [options, setOptions] = useState<{scope: string; sources: string[]; error?: string} | null>(null);
   const [internalStart, setStart] = useState(() => { const date = new Date(`${localDate()}T12:00:00Z`); date.setUTCDate(date.getUTCDate()-29); return date.toISOString().slice(0, 10); });
   const [internalEnd, setEnd] = useState(localDate);
   const start=dateFrom ?? internalStart, end=dateTo ?? internalEnd;
@@ -63,21 +62,35 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
   const money = useCurrencyFormatter();
   const currency = (value: number | null | undefined) => value == null ? "Não informado" : money.format(value);
 
+  const scope = useMemo(() => {
+    const params = new URLSearchParams({ skus: skus.join(",") });
+    if (mode === "comparison" && selectedSkus.length) selectedSkus.forEach(value => params.append("sku", value));
+    const terms = [mode === "comparison" && !skus.length ? query.trim() : "", appliedSearch].filter(Boolean).join(" ");
+    if (terms) params.set("search", terms);
+    sources.forEach(source => params.append("source", source));
+    brands.forEach(brand => params.append("brand", brand));
+    if (dateFrom) params.set("start", dateFrom);
+    if (dateTo) params.set("end", dateTo);
+    return params.toString();
+  }, [mode, skus, selectedSkus, query, sources, brands, appliedSearch, dateFrom, dateTo]);
+
   useEffect(() => {
     if (mode !== "comparison") return;
     const controller = new AbortController();
-    fetch(`${getApiBaseUrl()}/analysis/options`, { signal: controller.signal, headers: apiAuthHeaders() }).then((response) => {
-      if (!response.ok) throw new Error("Não foi possível carregar as opções de comparação.");
-      return response.json();
-    }).then(setOptions).catch(() => undefined);
+    fetch(`${getApiBaseUrl()}/analysis/comparison/sources?${scope}`, { signal: controller.signal, headers: apiAuthHeaders() })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const stores: string[] = await response.json();
+        if (!controller.signal.aborted) setOptions({scope, sources: stores});
+      }).catch(() => { if (!controller.signal.aborted) setOptions({scope, sources: [], error: "Não foi possível carregar as lojas."}); });
     return () => controller.abort();
-  }, [mode, revision]);
+  }, [mode, scope, revision]);
 
+  const stores = options?.scope === scope ? options.sources : [];
+  const left = stores.includes(preferredLeft) ? preferredLeft : stores[0] || "";
+  const right = stores.includes(preferredRight) && preferredRight !== left ? preferredRight : stores.find(store => store !== left) || "";
   const reportUrl = useMemo(() => {
-    const params = new URLSearchParams({ skus: skus.join(",") });
-    if (appliedSearch) params.set("search", appliedSearch);
-    sources.forEach((source) => params.append("source", source));
-    brands.forEach((brand) => params.append("brand", brand));
+    const params = new URLSearchParams(scope);
     if (mode === "history") {
       if(start) params.set("start", start); if(end) params.set("end", end);
       if(!start && !end) params.set("all_dates", "true");
@@ -88,7 +101,7 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
       if(dateTo)params.set("end",dateTo);
     }
     return `${getApiBaseUrl()}/analysis/${mode}?${params}`;
-  }, [mode, skus, sources, brands, appliedSearch, start, end, left, right, dateFrom, dateTo]);
+  }, [mode, scope, start, end, left, right, dateFrom, dateTo]);
 
   const page = pagination.scope === reportUrl ? pagination.page : 1;
   const url = mode === "history" ? `${reportUrl}&page=${page}` : reportUrl;
@@ -99,7 +112,7 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(""); setExportError("");
-    if (mode === "comparison" && left === right) { setComparison(null); setLoading(false); return; }
+    if (mode === "comparison" && (!left || !right)) { setComparison(null); setLoading(false); return; }
     async function loadReport() {
       try {
         const response = await fetch(url, { signal: controller.signal, headers: apiAuthHeaders() });
@@ -124,20 +137,24 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
     catch (reason) { setExportError(reason instanceof Error ? reason.message : "Falha ao exportar."); }
     finally { setExporting(false); }
   };
-  const choices = [...new Set([...STORE_OPTIONS.map((store) => store.label), ...options.sources])].map((value) => ({ value, label: value }));
+  const choices = stores.map(value => ({value, label: value}));
   const comparisonGroups = comparison?.groups.filter((group) => group.offers > 0) || [];
 
-  const actions = <div className="analysis-report__actions"><button type="button" aria-label="Atualizar" data-tooltip="Atualizar" className="icon-only-button icon-button" onClick={() => setRevision((value) => value+1)} disabled={loading}><RefreshCw size={15} /></button><button type="button" aria-label="Exportar para Excel" data-tooltip="Exportar para Excel" className="icon-only-button icon-button" onClick={() => void exportReport()} disabled={searchText !== appliedSearch || loading || exporting || !!error || (mode === "comparison" && left === right)}>{exporting ? <OrbitingSpheres size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}</button></div>;
+  const actions = <div className="analysis-report__actions"><button type="button" aria-label="Atualizar" data-tooltip="Atualizar" className="icon-only-button icon-button" onClick={() => setRevision((value) => value+1)} disabled={loading}><RefreshCw size={15} /></button><button type="button" aria-label="Exportar para Excel" data-tooltip="Exportar para Excel" className="icon-only-button icon-button" onClick={() => void exportReport()} disabled={searchText !== appliedSearch || loading || exporting || !!error || (mode === "comparison" && (!left || !right))}>{exporting ? <OrbitingSpheres size={15} className="animate-spin" /> : <FileSpreadsheet size={15} />}</button></div>;
   return <div className={mode === "history" ? "analysis-report analysis-report--history" : "analysis-report analysis-report--comparison"}>
     {actionsContainer ? createPortal(actions,actionsContainer) : <div className="analysis-report__toolbar">
       {mode === "history" && dateFrom === undefined && <DatePeriodSelect from={start} to={end} onChange={(from, to) => { setStart(from); setEnd(to); }} allowAll maxDays={366} ariaLabel="Período do histórico" />}
 
       {actions}
     </div>}
+    {mode === "comparison" && options?.scope === scope && options.error && <p role="alert" className="analytics-sheet__error">{options.error}</p>}
     {(exportError || error) && <p role="alert" className="analytics-sheet__error">{exportError || (error === "Escolha um período de até 366 dias, com data final após a inicial." ? "O período informado é inválido." : error)}</p>}
     {mode === "comparison" && <div className="analysis-comparison-cards">{[{value: left, change: setLeft, name: "Loja A"}, {value: right, change: setRight, name: "Loja B"}].map((selection) => {
       const group = comparisonGroups.find((item) => item.label === selection.value);
-      return <div key={selection.name} className="analysis-comparison-column"><StyledSelect ariaLabel={selection.name} value={selection.value} onChange={selection.change} options={choices} />{!loading && !error && group && <section className="data-panel analysis-comparison-card"><h2 className="metric-card__label">{group.label}</h2><dl><div><dt>Menor preço</dt><dd>{currency(group.minimum)}</dd></div><div><dt>Preço médio</dt><dd>{currency(group.average)}</dd></div></dl></section>}</div>;
+      return <div key={selection.name} className="analysis-comparison-column"><StyledSelect ariaLabel={selection.name} value={selection.value} onChange={value => {
+        if (selection.name === "Loja B" && value === left) setLeft(right);
+        selection.change(value);
+      }} options={selection.name === "Loja B" && !right ? [] : choices} disabled={stores.length < 2} placeholder={stores.length ? "Sem outra loja" : "Sem lojas"} />{!loading && !error && group && <section className="data-panel analysis-comparison-card"><h2 className="metric-card__label">{group.label}</h2><dl><div><dt>Menor preço</dt><dd>{currency(group.minimum)}</dd></div><div><dt>Preço médio</dt><dd>{currency(group.average)}</dd></div></dl></section>}</div>;
     })}</div>}
     {loading ? <div className="freight-map__empty" role="status" aria-label="Carregando análise"><OrbitingSpheres size={24} className="animate-spin" /></div> : !error && (mode === "history" ? <>
       <div className="analysis-history-list">

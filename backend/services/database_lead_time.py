@@ -14,11 +14,15 @@ from services.structured_products import UNAVAILABLE_STATES
 def saved_delivery_ranges(db, skus, search, sources, sellers, fulfillment, postal_codes, date_from, date_to):
     from routes.products import _analytics_sheet_query, _sheet_skus
 
+    requested_skus = _sheet_skus(skus)
+    if not requested_skus:
+        return []
     prices = _analytics_sheet_query(db, skus, search, sources, sellers, fulfillment, date_from, date_to)
     cached = prices.filter(PriceHistory.destination_zip.isnot(None),
                            or_(PriceHistory.availability.is_(None), ~func.lower(PriceHistory.availability).in_(UNAVAILABLE_STATES)),
                            PriceHistory.delivery_max_days.isnot(None))
-    quotes = db.query(LeadTimeQuote).filter(LeadTimeQuote.status == 'quoted', LeadTimeQuote.delivery_max_days.isnot(None),
+    quotes = db.query(LeadTimeQuote).filter(LeadTimeQuote.sku.in_(requested_skus),
+        LeadTimeQuote.status == 'quoted', LeadTimeQuote.delivery_max_days.isnot(None),
         ~excluded_store_rows(LeadTimeQuote.source, LeadTimeQuote.url),
         ~exists().where((ProductSource.sku == LeadTimeQuote.sku) & (ProductSource.url == LeadTimeQuote.url)
                         & (ProductSource.seller == LeadTimeQuote.seller)
@@ -27,8 +31,6 @@ def saved_delivery_ranges(db, skus, search, sources, sellers, fulfillment, posta
         ceps = [cep.replace('-', '') for cep in postal_codes]
         cached = cached.filter(PriceHistory.destination_zip.in_(ceps))
         quotes = quotes.filter(LeadTimeQuote.postal_code.in_(ceps))
-    if skus:
-        quotes = quotes.filter(LeadTimeQuote.sku.in_(_sheet_skus(skus)))
     if sources:
         quotes = quotes.filter(LeadTimeQuote.source.in_(sources))
     if sellers:
@@ -49,19 +51,17 @@ def saved_delivery_ranges(db, skus, search, sources, sellers, fulfillment, posta
         quotes = quotes.filter(exists(select(1).where((matches.c.sku == LeadTimeQuote.sku) & (matches.c.url == LeadTimeQuote.url)
                                     & (matches.c.cep == LeadTimeQuote.postal_code) & (matches.c.seller == LeadTimeQuote.seller))))
 
-    states = {dest['postal_code']: dest['uf'] for dest in CAPITALS}
-    states.update(db.query(LeadTimeDestination.postal_code, LeadTimeDestination.uf).filter(LeadTimeDestination.uf.in_(BY_UF)).all())
-    states.update(dict(db.query(LeadTimeQuote.postal_code, LeadTimeQuote.uf).filter(LeadTimeQuote.uf.in_(BY_UF)).distinct()))
+    states = {}
     totals = defaultdict(lambda: [0, 0, None, 0])
     seen = set()
 
     def add(key, low, high):
         sku, source, seller, url, cep, kind = key
         identity = (sku, source, seller, url, cep)
-        if identity in seen or cep not in states:
+        if identity in seen:
             return
         seen.add(identity)
-        group = totals[states[cep], source, cep, kind or 'unknown']
+        group = totals[source, cep, kind or 'unknown']
         group[0] += 1
         group[1] += high
         group[2] = min(low if low is not None else high, group[2]) if group[2] is not None else low if low is not None else high
@@ -69,12 +69,23 @@ def saved_delivery_ranges(db, skus, search, sources, sellers, fulfillment, posta
 
     values = (LeadTimeQuote.sku, LeadTimeQuote.source, LeadTimeQuote.seller, LeadTimeQuote.url, LeadTimeQuote.postal_code,
               LeadTimeQuote.delivery_days_type, LeadTimeQuote.delivery_min_days, LeadTimeQuote.delivery_max_days)
-    for row in quotes.with_entities(*values).yield_per(1000):
-        add(row[:6], *row[6:])
+    for row in quotes.with_entities(*values, LeadTimeQuote.uf).yield_per(1000):
+        if row.uf in BY_UF:
+            states[row.postal_code] = row.uf
+        add(row[:6], *row[6:8])
     values = (Product.sku, PriceHistory.source, PriceHistory.store, PriceHistory.url, PriceHistory.destination_zip,
               PriceHistory.delivery_days_type, PriceHistory.delivery_min_days, PriceHistory.delivery_max_days)
     for row in cached.with_entities(*values).yield_per(1000):
         add(row[:6], *row[6:])
-    return [{'uf': uf, 'state': BY_UF[uf]['state'], 'source': source, 'postal_code': cep, 'days_type': kind,
+    missing = {cep for _, cep, _ in totals if cep not in states}
+    if missing:
+        states.update({dest['postal_code']: dest['uf'] for dest in CAPITALS if dest['postal_code'] in missing})
+        states.update(db.query(LeadTimeDestination.postal_code, LeadTimeDestination.uf).filter(
+            LeadTimeDestination.postal_code.in_(missing), LeadTimeDestination.uf.in_(BY_UF)).all())
+        states.update(db.query(LeadTimeQuote.postal_code, LeadTimeQuote.uf).filter(
+            LeadTimeQuote.postal_code.in_(missing), LeadTimeQuote.uf.in_(BY_UF)).distinct().all())
+
+    rows = [{'uf': states[cep], 'state': BY_UF[states[cep]]['state'], 'source': source, 'postal_code': cep, 'days_type': kind,
              'count': count, 'minimum': low, 'average': round(total/count, 1), 'maximum': high}
-            for (uf, source, cep, kind), (count, total, low, high) in sorted(totals.items(), key=lambda entry: str(entry[0]))]
+            for (source, cep, kind), (count, total, low, high) in totals.items() if cep in states]
+    return sorted(rows, key=lambda row: (row['uf'], row['source'], row['postal_code'], row['days_type']))

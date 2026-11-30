@@ -1,4 +1,5 @@
 import { scrollbarInset } from "./scrollbarInset";
+import EmptyState from "./SearchEmptyState";
 import { useFilterExpansion } from "../src/useFilterExpansion";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LOCAL_DATA_CHANGED } from "../src/localData";
@@ -16,7 +17,6 @@ import {
   ExternalLink,
   Funnel,
   ImageIcon,
-  PackageOpen,
   Search,
   Store,
   TrendingDown,
@@ -551,22 +551,6 @@ const StoreRankingPreview = ({
     </div>
   );
 };
-
-const EmptyState = ({ searched, fillPanel = false }: { searched: boolean; fillPanel?: boolean }) => (
-  <div className={`flex flex-col items-center px-6 text-center ${fillPanel ? "min-h-0 flex-1 justify-center-safe overflow-y-auto py-4" : "min-h-[410px] justify-center"}`}>
-    <span className="flex h-12 w-12 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)]">
-      <PackageOpen size={22} />
-    </span>
-    <h3 className="mt-4 text-sm font-semibold text-[var(--foreground)]">
-      {searched ? "Nenhum resultado encontrado" : "Nenhum SKU pesquisado"}
-    </h3>
-    <p className="mt-1 max-w-sm text-xs leading-5 text-[var(--muted)]">
-      {searched
-        ? "Revise os filtros aplicados ou faça uma nova busca no campo superior."
-        : "Pesquise um produto, modelo ou SKU para comparar ofertas entre as lojas monitoradas."}
-    </p>
-  </div>
-);
 
 const LoadingState = () => (
   <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)]">
@@ -1213,8 +1197,8 @@ export default function SlidingTabs({
             </div>}
             {activeTab === 2 && <div className="analytics-toolbar-actions" ref={setReportActions}>
               {(analyticsMode === "overview" || searchCleared || !analyticsReport) && <>
-                <button type="button" className="icon-only-button icon-button" aria-label="Atualizar" data-tooltip="Atualizar" disabled={!onRefresh || !lastQuery || loading || analyticsMode !== "overview"} onClick={onRefresh}><RefreshCw size={17}/></button>
-                <button type="button" className="icon-only-button icon-button" aria-label="Exportar para Excel" data-tooltip="Exportar para Excel" disabled={!filteredRows.length || exportingOverview || loading || analyticsMode !== "overview"} onClick={()=>void exportOverview()}>{exportingOverview ? <OrbitingSpheres size={17}/> : <FileSpreadsheet size={17}/>}</button>
+                <button type="button" className="icon-only-button icon-button" aria-label="Atualizar" data-tooltip="Atualizar" disabled={!onRefresh || !lastQuery || loading || analyticsMode !== "overview"} onClick={onRefresh}><RefreshCw size={15}/></button>
+                <button type="button" className="icon-only-button icon-button" aria-label="Exportar para Excel" data-tooltip="Exportar para Excel" disabled={!filteredRows.length || exportingOverview || loading || analyticsMode !== "overview"} onClick={()=>void exportOverview()}>{exportingOverview ? <OrbitingSpheres size={15}/> : <FileSpreadsheet size={15}/>}</button>
               </>}
             </div>}
             </div>

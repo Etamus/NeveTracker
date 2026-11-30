@@ -463,7 +463,8 @@ def _scrape_tray(url, base_url, label, product_query):
 
 @cached(cache, key=_cache_key("dufrio"), lock=cache_lock)
 def scrape_dufrio(product_query: str):
-    url = f"https://www.dufrio.com.br/catalogsearch/result/?q={quote_plus(product_query)}"
+    from crawlers.paged_discovery import search_url
+    url = search_url('dufrio', product_query)
     try:
         return _scrape_jsonld_products(url, "Dufrio", product_query)
     except Exception as e:

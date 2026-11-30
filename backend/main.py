@@ -35,6 +35,8 @@ def _ensure_sqlite_columns():
 
     with engine.begin() as connection:
         connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_quote_sku_captured ON lead_time_quotes(sku, captured_at, status)')
+        connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_quote_sku_status_cep ON lead_time_quotes(sku, status, postal_code)')
+        connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_quote_cep_uf ON lead_time_quotes(postal_code, uf)')
         connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_observation_offer_latest ON offer_observations(offer_key, observed_at DESC, id DESC)')
         connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_observation_sku_date ON offer_observations(sku, observed_at DESC, id DESC)')
         connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_source_offer_validation ON product_sources(sku, url, seller, validation_status)')
@@ -226,6 +228,8 @@ def _ensure_sqlite_columns():
                 connection.exec_driver_sql(
                     f"ALTER TABLE scrape_cursors ADD COLUMN {column_name} {column_type}"
                 )
+        connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_cursor_sku_store_checked ON scrape_cursors(sku, store, last_checked_at)')
+        connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS ix_source_sku_store_attempted ON product_sources(sku, store, last_attempted_at)')
 
         auth_user_columns = {
             row[1]

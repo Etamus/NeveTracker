@@ -105,8 +105,12 @@ class ProductPage:
         return _jsonld_nodes(self.response)
 
     @cached_property
+    def soup(self):
+        return BeautifulSoup(self.response.text, "html.parser")
+
+    @cached_property
     def payment_text(self):
-        return payment_text(BeautifulSoup(self.response.text, "html.parser"))
+        return payment_text(self.soup)
 
 
 def parse_product_response(response, source, identity, profile, postal_code=None, *, page=None):
@@ -198,6 +202,11 @@ def parse_product_response(response, source, identity, profile, postal_code=None
         if len(offers) > 1 and not explicit_seller:
             continue
         seller = explicit_seller or page_seller or source.seller or store_label
+        if source.store == 'dufrio' and seller.casefold() == 'dufrio':
+            seller = store_label
+            if len(offers) <= 1 and availability != 'out_of_stock':
+                from services.structured_products import dufrio_cash_price
+                price = dufrio_cash_price(page.soup) or price
         offer_url = urljoin(response.url, str(offer.get("url") or response.url))
         if source.store == 'electrolux' and offer.get('sku'):
             from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode

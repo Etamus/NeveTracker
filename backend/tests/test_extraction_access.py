@@ -139,10 +139,24 @@ class ExtractionAccessTests(unittest.TestCase):
         self.assertFalse(precise['api_with_scraping']);self.assertTrue(quick['api_with_scraping'])
         identity=ProductIdentity(sku='W11509387')
         control=SimpleNamespace(api_with_scraping=False,request_timeout_seconds=5)
-        with patch('services.precise_extraction.get_runtime_provider_settings',return_value={'enabled':True,'configured':True,'usage_mode':'always'}), patch('services.precise_extraction.discover_html_pages',return_value=[]) as html, patch('services.precise_extraction._direct_candidates') as api:
+        with patch('services.precise_extraction.discover_html_pages',return_value=[]) as html, patch('services.precise_extraction._direct_candidates') as api:
             with self.sessions() as db:
                 self.assertEqual(_html_and_parallel_api(db,identity,find_target_store('mercado_livre'),control,None,True),([],None))
             api.assert_not_called();html.assert_called_once()
+
+    def test_precise_public_fallback_never_repeats_official_marketplace_search(self):
+        store = find_target_store('mercado_livre')
+        identity = ProductIdentity(sku='W11509387')
+        for enabled in (False, True):
+            control = SimpleNamespace(api_with_scraping=enabled,request_timeout_seconds=5,external_discovery_fallback=False)
+            with self.sessions() as db, \
+                 patch('services.precise_extraction.discover_html_pages',return_value=[]), \
+                 patch('services.precise_extraction._direct_candidates',return_value=[]) as official, \
+                 patch('services.scraper_service._run_store_scrapers',return_value=[]) as public:
+                _discover_store(db,identity,store,control)
+                official.assert_not_called()
+                public.assert_called_once()
+                self.assertEqual([fn.__name__ for fn in public.call_args.args[0]['direct_scrapers']],['scrape_mercadoLivre'])
 
     def test_metadata_template_roundtrip_requires_admin_and_existing_skus(self):
         from io import BytesIO

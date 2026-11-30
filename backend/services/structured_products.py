@@ -242,9 +242,15 @@ def select_offer(offers, seller=None, url=None):
     return None
 
 
+def dufrio_cash_price(soup):
+    prices = soup.select('main.view-product .hero-section__purchase .product-pricing__cash-price')
+    if len(prices) == 1:
+        return number(prices[0].get_text('', strip=True))
+
+
 def payment_text(soup):
     selectors = (
-        ".product-info-main", ".product__info-container", ".produto-principal",
+        "main.view-product .hero-section__purchase .product-pricing", ".product-info-main", ".product__info-container", ".produto-principal",
         "#centerCol", '[data-testid="product-detail"]', "main .product-info", ".product-form",
     )
     scope = next((node for selector in selectors if (node := soup.select_one(selector))), soup.body or soup)

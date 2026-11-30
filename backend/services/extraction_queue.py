@@ -150,7 +150,7 @@ def serialize_job(job, include_items=False, *, include_metrics=True):
     quotes = {}
     observed_skus = observations_saved = 0
     session = object_session(job)
-    if include_metrics and session is not None and job.created_at and job.mode == 'precise':
+    if include_metrics and session is not None and job.created_at:
         from sqlalchemy import func
         from models.product import LeadTimeQuote, OfferObservation
         quote_query = session.query(LeadTimeQuote.status, func.count(LeadTimeQuote.id)).join(
@@ -161,22 +161,29 @@ def serialize_job(job, include_items=False, *, include_metrics=True):
                  LeadTimeQuote.source.in_([store['label'] for store in TARGET_STORES if store['key'] in requested]))
         if destinations := json.loads(job.postal_codes_json or '[]'):
             quote_query = quote_query.filter(LeadTimeQuote.postal_code.in_(destinations))
-        quotes = dict(quote_query.group_by(LeadTimeQuote.status).all())
+        seller_selection = json.loads(job.sellers_json or '{}')
+        if job.mode == 'precise' and not seller_selection:
+            quotes = dict(quote_query.group_by(LeadTimeQuote.status).all())
         observation_query = session.query(func.count(func.distinct(OfferObservation.sku)),func.count(OfferObservation.id)).join(
             ExtractionJobItem, ExtractionJobItem.sku == OfferObservation.sku,
-        ).filter(ExtractionJobItem.job_id == job.id,OfferObservation.observed_at >= job.created_at,
+        ).filter(ExtractionJobItem.job_id == job.id,OfferObservation.observed_at >= (job.started_at or job.created_at),
+                 ~OfferObservation.origin.in_(['legacy', 'navbar_copy']),
                  OfferObservation.source.in_([store['label'] for store in TARGET_STORES if store['key'] in requested]))
+        if job.completed_at:
+            observation_query = observation_query.filter(OfferObservation.observed_at <= job.completed_at)
         if destinations:
             observation_query=observation_query.filter(OfferObservation.postal_code.in_(destinations))
-        observed_skus,observations_saved=observation_query.one()
-        if seller_selection := json.loads(job.sellers_json or '{}'):
+        if not seller_selection:
+            observed_skus,observations_saved=observation_query.one()
+        else:
             from collections import Counter
             from services.seller_selection import seller_matches
             # Counters must not include another seller collected by an earlier
             # queued job whose observations fall after this job's creation time.
-            quotes = dict(Counter(row.status for row in quote_query.with_entities(
-                LeadTimeQuote.source,LeadTimeQuote.seller,LeadTimeQuote.status,LeadTimeQuote.url,
-            ).yield_per(500) if seller_matches(seller_selection,row)))
+            if job.mode == 'precise':
+                quotes = dict(Counter(row.status for row in quote_query.with_entities(
+                    LeadTimeQuote.source,LeadTimeQuote.seller,LeadTimeQuote.status,LeadTimeQuote.url,
+                ).yield_per(500) if seller_matches(seller_selection,row)))
             observed=set();observations_saved=0
             for row in observation_query.with_entities(OfferObservation.source,OfferObservation.seller,OfferObservation.sku,OfferObservation.url).yield_per(500):
                 if seller_matches(seller_selection,row):
@@ -318,7 +325,18 @@ def enqueue_extraction_job(
             db.execute(text('BEGIN IMMEDIATE'))
         elif db.bind.dialect.name == 'postgresql':
             db.execute(text('SELECT pg_advisory_xact_lock(72491831)'))
-        active_jobs = db.query(ExtractionJob).filter(ExtractionJob.status.in_(ACTIVE_STATUSES)).all()
+        active_jobs = db.query(ExtractionJob).filter(ExtractionJob.status.in_(ACTIVE_STATUSES)).with_for_update().all()
+        superseded = []
+        if kind == 'scheduled' and schedule_run_key:
+            # Slot keys sort in local calendar order. Retried and late ticks
+            # cannot replace the current slot, even with changed execution filters.
+            latest = db.query(ExtractionJob).filter(ExtractionJob.kind == 'scheduled',
+                ExtractionJob.schedule_run_key >= schedule_run_key).order_by(ExtractionJob.schedule_run_key.desc()).first()
+            if latest:
+                return serialize_job(latest, include_metrics=False)
+            superseded = [old for old in active_jobs if old.kind == 'scheduled' and old.schedule_run_key
+                          and old.schedule_run_key < schedule_run_key]
+            active_jobs = [old for old in active_jobs if old not in superseded]
         if any(job.owner_user_id != owner_user_id for job in active_jobs):
             raise HTTPException(409, 'Outro usuário está realizando uma extração. Aguarde a conclusão para iniciar a sua.')
         existing = (
@@ -373,12 +391,23 @@ def enqueue_extraction_job(
                 item.plan_json = json.dumps({'mode': 'precise' if precise_stores else 'quick',
                     'stores': precise_stores or other_stores, 'next_stores': other_stores if precise_stores else []})
         db.add(job)
+        interrupted_ids = [old.id for old in superseded]
+        for old in superseded:
+            old.cancel_requested = True
+            _finalize_cancelled_job(db, old, datetime.utcnow())
+            old.message = f"Extração interrompida pelo próximo horário agendado ({schedule_run_key[-4:-2]}:{schedule_run_key[-2:]})."
         if register_materials:
             for offset in range(0, len(normalized_skus), 400):
                 batch = normalized_skus[offset:offset + 400]
                 existing = {sku for (sku,) in db.query(KnownSku.sku).filter(KnownSku.sku.in_(batch))}
                 db.add_all(KnownSku(sku=sku) for sku in batch if sku not in existing)
         db.commit()
+        # Stop collectors only after the replacement and cancellation are durable.
+        with _batch_events_lock:
+            for interrupted_id in interrupted_ids:
+                event = _batch_events.get(interrupted_id)
+                if event is not None:
+                    event.set()
         db.refresh(job)
         response = serialize_job(job)
     finally:
@@ -742,9 +771,12 @@ def _finish_item(job_id, item_id, result):
             "offer_count",
             "store_count",
         ):
-            setattr(item, field, int(result.get(field) or 0))
-        item.in_database = bool(result.get("in_database"))
-        item.last_update = result.get("last_update")
+            if result.get("status") != "partial" or field in result:
+                setattr(item, field, int(result.get(field) or 0))
+        if result.get("status") != "partial" or "in_database" in result:
+            item.in_database = bool(result.get("in_database"))
+        if result.get("status") != "partial" or "last_update" in result:
+            item.last_update = result.get("last_update")
         if not transitioning and result_status not in {"partial","waiting_access"}:
             item.resume_stores_json=None
             item.completed_at = datetime.utcnow()
@@ -821,19 +853,29 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
             elif rows and all(row.store_phase=='marketplaces' for row in rows):
                 keys.intersection_update(LAST_STORES)
             skus = [row.sku for row in rows]
-            checked, actionable, pending_sources = {}, set(), set()
-            for cursor in db.query(ScrapeCursor).filter(ScrapeCursor.sku.in_(skus), ScrapeCursor.store.in_(keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS)):
-                if cursor.last_checked_at and cursor.last_checked_at >= job.created_at:
-                    checked.setdefault(cursor.sku, set()).add(cursor.store)
-                if not cursor.completed and (cursor.last_attempted_at is None or cursor.last_status in {'OK', 'OK_BROWSER'} or browser_retry_due(cursor)):
-                    actionable.add(cursor.sku)
-            now = datetime.utcnow()
-            for source in db.query(ProductSource).filter(ProductSource.sku.in_(skus), ProductSource.store.in_(keys), ProductSource.active.is_(True)):
-                if source.validation_status=='ok' and source.last_attempted_at and source.last_attempted_at>=job.created_at:
-                    checked.setdefault(source.sku,set()).add(source.store)
-                if _source_due(source, job.created_at, now):
-                    pending_sources.add(source.sku)
-            ready = {sku for sku, stores in checked.items() if stores == keys and sku not in actionable and sku not in pending_sources}
+            # Only a SKU with a fresh checkpoint in every store can move ahead.
+            # Find those in SQL before inspecting retries or loading source objects.
+            cursors = db.query(ScrapeCursor).filter(ScrapeCursor.sku.in_(skus),
+                ScrapeCursor.store.in_(keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS))
+            sources = db.query(ProductSource).filter(ProductSource.sku.in_(skus),
+                ProductSource.store.in_(keys), ProductSource.active.is_(True))
+            checked_pages = cursors.with_entities(ScrapeCursor.sku, ScrapeCursor.store).filter(
+                ScrapeCursor.last_checked_at >= job.created_at)
+            checked_sources = sources.with_entities(ProductSource.sku, ProductSource.store).filter(
+                ProductSource.validation_status == 'ok', ProductSource.last_attempted_at >= job.created_at)
+            checked = {}
+            for sku, store in checked_pages.union(checked_sources):
+                checked.setdefault(sku, set()).add(store)
+            ready = {sku for sku, stores in checked.items() if stores == keys}
+            if ready:
+                for cursor in cursors.filter(ScrapeCursor.sku.in_(ready), ScrapeCursor.completed.is_not(True)):
+                    if cursor.sku in ready and (cursor.last_attempted_at is None or cursor.last_status in {'OK', 'OK_BROWSER'} or browser_retry_due(cursor)):
+                        ready.discard(cursor.sku)
+            if ready:
+                now = datetime.utcnow()
+                for source in sources.filter(ProductSource.sku.in_(ready)):
+                    if source.sku in ready and _source_due(source, job.created_at, now):
+                        ready.discard(source.sku)
             latest_finished=db.query(ExtractionJobItem.started_at).filter(
                 ExtractionJobItem.job_id==job_id, ExtractionJobItem.started_at.isnot(None),
                 or_(ExtractionJobItem.status.in_(['completed','cached','failed']),
@@ -911,7 +953,7 @@ def _record_schedule_completion(db, job, completed_at):
     if not job.schedule_run_key:
         return
     schedule = db.query(ExtractionSchedule).filter(ExtractionSchedule.id == 1).first()
-    if schedule:
+    if schedule and (not schedule.last_run_key or schedule.last_run_key <= job.schedule_run_key):
         schedule.last_run_key = job.schedule_run_key
         schedule.last_run = completed_at
 
@@ -1066,11 +1108,28 @@ def _batch_pool(workers, event):
         pool.shutdown(wait=not event.is_set(), cancel_futures=event.is_set())
 
 
+class _BatchRefillWindow:
+    """Use free slots while the last slow requests of a time slice drain."""
+
+    def __init__(self):
+        self.deadline = time.monotonic() + PRECISE_SKU_SLICE_SECONDS
+        self.draining = None
+
+    def allows(self, futures):
+        if time.monotonic() < self.deadline:
+            return True
+        if self.draining is None:
+            self.draining = set(futures)
+        # Tasks admitted during this grace period cannot extend it again.
+        return not self.draining.isdisjoint(futures)
+
+
 def _process_progressive_batch(job_id, process_slice, workers, *, serialize_marketplaces, event):
     """Schedule both phases while keeping browser-backed SKUs from competing."""
     handled = {'general': set(), 'marketplaces': set()}
     active = {}
-    deadline = time.monotonic() + PRECISE_SKU_SLICE_SECONDS
+    window = _BatchRefillWindow()
+    next_check = 0.0
 
     def candidates(phase, limit):
         in_flight = {item_id for item_id, _ in active.values()}
@@ -1085,7 +1144,8 @@ def _process_progressive_batch(job_id, process_slice, workers, *, serialize_mark
 
     with _batch_pool(workers, event) as pool:
         while not event.is_set():
-            if time.monotonic() < deadline:
+            if len(active) < workers and time.monotonic() >= next_check and window.allows(active):
+                next_check = time.monotonic() + 2
                 with SessionLocal() as db:
                     capacity = max(0, min(workers, _sku_workers(db, True)) - len(active))
                 if capacity:
@@ -1103,6 +1163,8 @@ def _process_progressive_batch(job_id, process_slice, workers, *, serialize_mark
             if not active:
                 break
             completed, _ = wait(active, timeout=.2, return_when=FIRST_COMPLETED)
+            if completed:
+                next_check = 0.0
             for future in completed:
                 active.pop(future)
                 future.result()
@@ -1134,13 +1196,12 @@ def _process_job_batch_with_cancellation(job_id, event):
             if status is None:
                 break
             rounds += 1
+            if (not precise or status != "partial" or rounds >= PRECISE_SKU_SLICE_ROUNDS
+                    or time.monotonic() - started >= PRECISE_SKU_SLICE_SECONDS):
+                break
             with SessionLocal() as phase_db:
                 phase_changed = phase_db.query(ExtractionJobItem.store_phase).filter_by(id=item_id).scalar() == 'marketplaces'
-            if (
-                not precise or status != "partial" or phase_changed
-                or rounds >= PRECISE_SKU_SLICE_ROUNDS
-                or time.monotonic() - started >= PRECISE_SKU_SLICE_SECONDS
-            ):
+            if phase_changed:
                 break
         return status
 
@@ -1185,14 +1246,17 @@ def _process_job_batch_with_cancellation(job_id, event):
         with _batch_pool(workers, event) as pool:
             futures = {pool.submit(process_slice, item_id): item_id for item_id in item_ids}
             handled = set(item_ids)
-            deadline = time.monotonic() + PRECISE_SKU_SLICE_SECONDS
+            window = _BatchRefillWindow()
+            next_check = 0.0
             while futures and not event.is_set():
                 completed, _ = wait(futures, timeout=.2, return_when=FIRST_COMPLETED)
                 for future in completed:
                     futures.pop(future)
                     future.result()
-                if event.is_set() or len(futures) >= workers or time.monotonic() >= deadline:
+                if (event.is_set() or len(futures) >= workers or
+                    (not completed and time.monotonic() < next_check) or not window.allows(futures)):
                     continue
+                next_check = time.monotonic() + 2
                 # Refill immediately: one slow SKU must not leave other slots idle.
                 candidates, _ = _job_item_ids(job_id, exclude=handled, phase=refill_phase)
                 with SessionLocal() as control_db:

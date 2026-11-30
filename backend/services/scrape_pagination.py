@@ -3,6 +3,8 @@
 import json
 import re
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from datetime import datetime, timedelta
 from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode
 from sqlalchemy.orm import object_session
@@ -41,16 +43,27 @@ def retire_redundant_seller_pages(db, sku):
     # A Shopee PDP belongs to one shop/item. Its sellers are discovered through
     # search pagination; the PDP is already collected as a ProductSource.
     # There is no second multi-seller page to crawl for that same listing.
-    db.query(ScrapeCursor).filter_by(sku=sku, store='shopee', kind='seller_offers').update(
+    db.query(ScrapeCursor).filter_by(sku=sku, store='shopee', kind='seller_offers').filter(
+        (ScrapeCursor.completed.is_(False)) | (ScrapeCursor.last_status.is_distinct_from('NOT_APPLICABLE'))).update(
         {ScrapeCursor.completed: True, ScrapeCursor.last_status: 'NOT_APPLICABLE',
          ScrapeCursor.failure_reason: 'Anúncio individual já tratado pela coleta de produto.'},
         synchronize_session=False)
 
 
-def _cursor(db, sku, store, kind, key, initial_url):
-    cursor = db.query(ScrapeCursor).filter_by(
-        sku=sku, store=store, kind=kind, key=key,
-    ).first()
+def _page_batch(db, sku, store, kinds):
+    # Reuse the same cursor across cards for one store/round. _advance still
+    # commits its checkpoint before making each network request.
+    with db.no_autoflush:
+        rows = db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku, ScrapeCursor.store == store,
+                                             ScrapeCursor.kind.in_(kinds)).all()
+    rows.extend(row for row in db.new if isinstance(row, ScrapeCursor)
+                and row.sku == sku and row.store == store and row.kind in kinds)
+    return {(row.kind, row.key): row for row in rows}
+
+
+def _cursor(db, sku, store, kind, key, initial_url, batch=None):
+    cursor = (batch.get((kind, key)) if batch is not None else
+              db.query(ScrapeCursor).filter_by(sku=sku, store=store, kind=kind, key=key).first())
     if cursor is None:
         cursor = ScrapeCursor(
             sku=sku, store=store, kind=kind, key=key,
@@ -58,7 +71,10 @@ def _cursor(db, sku, store, kind, key, initial_url):
             completed=False, updated_at=datetime.min, visited_urls="[]",
         )
         db.add(cursor)
-        db.flush()
+        if batch is None:
+            db.flush()
+        else:
+            batch[kind, key] = cursor
     elif not cursor.initial_url:
         cursor.initial_url = initial_url
     elif kind == 'search' and cursor.initial_url != initial_url:
@@ -100,7 +116,10 @@ def _advance(cursor, initial_url, fetch, progress):
             cursor.last_attempted_at = None
             cursor.browser_attempted_at = None
             cursor.browser_attempted_url = None
-    cursor.last_checked_at = now
+    collection_after = progress.get("collection_after")
+    if not (cursor.completed and collection_after and getattr(cursor, 'last_checked_at', None)
+            and cursor.last_checked_at >= collection_after):
+        cursor.last_checked_at = now
     if cursor.completed:
         if cursor.updated_at and now - cursor.updated_at < REFRESH_AFTER:
             return []
@@ -108,7 +127,8 @@ def _advance(cursor, initial_url, fetch, progress):
         cursor.completed = False
         cursor.visited_urls = "[]"
     from services.marketplace_intervention import suspension as pending,defer_access
-    access=pending(getattr(cursor,'store',None))
+    storefront = getattr(cursor, 'kind', None) != 'indexed_search'
+    access = pending(getattr(cursor, 'store', None)) if storefront else None
     if access:
         cursor.last_status='ACCESS_REQUIRED';cursor.failure_reason=access['reason']
         return []
@@ -124,7 +144,6 @@ def _advance(cursor, initial_url, fetch, progress):
         cursor.visited_urls = "[]"
     cursor.initial_url = getattr(cursor, "initial_url", None) or initial_url
     cursor.next_url = current_url
-    collection_after = progress.get("collection_after")
     failed_this_job = bool(
         collection_after and cursor.last_attempted_at and cursor.last_attempted_at >= collection_after
         and cursor.last_status not in {None, "OK", "OK_BROWSER"}
@@ -155,11 +174,12 @@ def _advance(cursor, initial_url, fetch, progress):
     cursor.last_attempted_at = now
     used_browser = False
     browser_checked=False
+    browser_site = cursor.store if storefront else ('external_index', cursor.store)
     if not success and (
         browser_available(current_url)
         and diagnostics.get("status") != "SEARCH_MISMATCH"
         and progress.get("browser_attempts", 0) < BROWSER_ATTEMPTS_PER_RUN
-        and cursor.store not in progress.get("browser_stores", set())
+        and browser_site not in progress.get("browser_stores", set())
         and (
             cursor.browser_attempted_url != current_url
             or not cursor.browser_attempted_at
@@ -168,7 +188,7 @@ def _advance(cursor, initial_url, fetch, progress):
         )
     ):
         progress["browser_attempts"] = progress.get("browser_attempts", 0) + 1
-        progress.setdefault("browser_stores", set()).add(cursor.store)
+        progress.setdefault("browser_stores", set()).add(browser_site)
         cursor.browser_attempted_at = now
         cursor.browser_attempted_url = current_url
         browser_diagnostics = {}
@@ -180,7 +200,7 @@ def _advance(cursor, initial_url, fetch, progress):
         except Exception as exc:
             browser_items, browser_next, browser_success = [], None, False
             browser_diagnostics.update(status="PARSER_ERROR", reason=str(exc)[:300])
-        if cursor.store != "mercado_livre":
+        if not storefront or cursor.store != "mercado_livre":
             record_browser_result(current_url, "OK" if browser_success else browser_diagnostics.get("status"))
         if browser_success:
             items, next_url, success = browser_items, browser_next, True
@@ -196,13 +216,13 @@ def _advance(cursor, initial_url, fetch, progress):
     if not success:
         cursor.last_status = diagnostics.get("status") or "PARSER_ERROR"
         cursor.failure_reason = str(diagnostics.get("reason") or "Pagina indisponivel")[:500]
-        if cursor.store in {'mercado_livre','shopee'} and cursor.last_status in {'BLOCKED','LOGIN_REQUIRED','ACCESS_REQUIRED'} and browser_checked:
+        if storefront and cursor.store in {'mercado_livre','shopee'} and cursor.last_status in {'BLOCKED','LOGIN_REQUIRED','ACCESS_REQUIRED'} and browser_checked:
             from services.marketplace_intervention import require_access
             require_access(cursor.store,cursor.sku,cursor.failure_reason,current_url)
-        elif cursor.last_status in {'BROWSER_BUSY','BROWSER_ERROR','TIMEOUT','RETRY_LATER','LOGIN_PENDING'}:
+        elif storefront and cursor.last_status in {'BROWSER_BUSY','BROWSER_ERROR','TIMEOUT','RETRY_LATER','LOGIN_PENDING'}:
             defer_access(cursor.store,cursor.sku,cursor.failure_reason)
         return []
-    if used_browser:
+    if used_browser and storefront:
         from services.marketplace_intervention import record_transport_recovery
         record_transport_recovery(cursor.store)
     cursor.last_status = "OK_BROWSER" if used_browser else "OK"
@@ -242,7 +262,7 @@ def _asin(url):
     return match.group(1).upper() if match else None
 
 
-def enqueue_seller_offer_page(db, identity, store_key, candidate):
+def enqueue_seller_offer_page(db, identity, store_key, candidate, batch=None):
     if store_key not in MULTI_SELLER_STORES or not resolve_candidate(identity, candidate).accepted:
         return None
     if not valid_product_url(candidate.get("url"), store_key):
@@ -250,7 +270,7 @@ def enqueue_seller_offer_page(db, identity, store_key, candidate):
     parsed = urlparse(candidate["url"])
     base_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", "", ""))
     key = hashlib.sha256(base_url.encode("utf-8")).hexdigest()[:32]
-    return _cursor(db, identity.sku, store_key, "seller_offers", key, base_url)
+    return _cursor(db, identity.sku, store_key, "seller_offers", key, base_url, batch)
 
 
 def discover_html_pages(db, identity, store, timeout, progress=None):
@@ -261,37 +281,40 @@ def discover_html_pages(db, identity, store, timeout, progress=None):
 
     progress = progress if progress is not None else {}
     candidates = []
+    batch = _page_batch(db, identity.sku, store_key, ("search", "seller_offers"))
     for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]:
         initial_url = search_url(store_key, term)
-        cursor = _cursor(db, identity.sku, store_key, "search", term, initial_url)
-        page_items = _advance(
-            cursor, initial_url,
-            lambda url, **kwargs: fetch_search_page(store_key, url, timeout, **kwargs),
-            progress,
-        )
+        cursor = _cursor(db, identity.sku, store_key, "search", term, initial_url, batch)
+        def fetch(url, **kwargs):
+            items, following, ok = fetch_search_page(store_key, url, timeout, **kwargs)
+            if ok and following and term != identity.sku:
+                from services.specialty_search_index import covered_description_page
+                exact = batch.get(('search', identity.sku))
+                if (exact and exact.completed and exact.last_status in {'OK', 'OK_BROWSER'}
+                        and (not progress.get('collection_after') or exact.last_attempted_at
+                             and exact.last_attempted_at >= progress['collection_after'])
+                        and covered_description_page(store_key, identity, term, items, candidates, timeout)):
+                    following = None
+            return items, following, ok
+
+        page_items = _advance(cursor, initial_url, fetch, progress)
         candidates.extend(page_items)
         if store_key == "amazon":
             for item in page_items:
                 if _asin(item.get("url")) and resolve_candidate(identity, item).accepted:
                     asin = _asin(item["url"])
-                    _cursor(db, identity.sku, "amazon", "seller_offers", asin, amazon_offer_url(asin))
+                    _cursor(db, identity.sku, "amazon", "seller_offers", asin, amazon_offer_url(asin), batch)
         elif store_key in MULTI_SELLER_STORES:
             for item in page_items:
-                enqueue_seller_offer_page(db, identity, store_key, item)
+                enqueue_seller_offer_page(db, identity, store_key, item, batch)
 
-    if store_key == "amazon":
+    if store_key == "amazon" or store_key in MULTI_SELLER_STORES:
         cutoff = datetime.utcnow() - REFRESH_AFTER
-        due = (
-            db.query(ScrapeCursor)
-            .filter(
-                ScrapeCursor.sku == identity.sku,
-                ScrapeCursor.store == "amazon",
-                ScrapeCursor.kind == "seller_offers",
-                (ScrapeCursor.completed.is_(False)) | (ScrapeCursor.updated_at < cutoff),
-            )
-            .order_by(ScrapeCursor.last_attempted_at.asc(), ScrapeCursor.id.asc())
-            .all()
-        )
+        due = [row for row in batch.values() if row.kind == "seller_offers"
+               and (not row.completed or row.updated_at and row.updated_at < cutoff)]
+        # New cursors come after existing IDs with the same attempt timestamp.
+        due.sort(key=lambda row: (row.last_attempted_at or datetime.min, row.id is None, row.id or 0))
+    if store_key == "amazon":
         for cursor in _seller_page_batch(due, AMAZON_OFFER_PAGES_PER_RUN):
             candidates.extend(_advance(
                 cursor, amazon_offer_url(cursor.key),
@@ -301,18 +324,6 @@ def discover_html_pages(db, identity, store, timeout, progress=None):
                 progress,
             ))
     elif store_key in MULTI_SELLER_STORES:
-        cutoff = datetime.utcnow() - REFRESH_AFTER
-        due = (
-            db.query(ScrapeCursor)
-            .filter(
-                ScrapeCursor.sku == identity.sku,
-                ScrapeCursor.store == store_key,
-                ScrapeCursor.kind == "seller_offers",
-                (ScrapeCursor.completed.is_(False)) | (ScrapeCursor.updated_at < cutoff),
-            )
-            .order_by(ScrapeCursor.last_attempted_at.asc(), ScrapeCursor.id.asc())
-            .all()
-        )
         for cursor in _seller_page_batch(due, SELLER_OFFER_PAGES_PER_RUN):
             candidates.extend(_advance(
                 cursor, cursor.initial_url or cursor.next_url,
@@ -329,17 +340,43 @@ def discover_indexed_pages(db, identity, store, timeout, progress=None):
     """Advance each independent domain search; cursors resume beyond the first page."""
     progress = progress if progress is not None else {}
     items = []
+    batch = _page_batch(db, identity.sku, store["key"], ("indexed_search",))
     # The manufacturer's code anchors this search. Marketplace cards are validated
     # separately, so kits and unrelated compatibility mentions cannot add offers.
+    cursors = []
     for engine in SEARCH_ENGINES:
         initial = indexed_search_url(engine, store["key"], identity.sku)
-        cursor = _cursor(db, identity.sku, store["key"], "indexed_search", engine, initial)
-        items.extend(_advance(
-            cursor, initial,
-            lambda url, engine=engine, **kwargs: fetch_indexed_page(
-                engine, store["key"], url, timeout, **kwargs,
-            ), progress,
-        ))
+        cursor = _cursor(db, identity.sku, store["key"], "indexed_search", engine, initial, batch)
+        cursors.append((engine, initial, cursor))
+
+    # Independent public search engines have separate host budgets. Fetch their
+    # due HTTP pages together; only the caller may mutate cursors or run fallback.
+    from services.extraction_resources import check_cancelled, submit_in_context
+    from services.marketplace_intervention import suspension
+    due = [(engine, cursor.next_url or initial) for engine, initial, cursor in cursors
+           if not cursor.completed and cursor.last_status in {None, "OK", "OK_BROWSER"}]
+    def fetch_http(engine, url):
+        check_cancelled()
+        diagnostics = {}
+        result = fetch_indexed_page(engine, store["key"], url, timeout, diagnostics=diagnostics)
+        return result, diagnostics
+
+    with ExitStack() as stack:
+        requests = {}
+        if len(due) > 1 and not suspension(store["key"]):
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=len(due)))
+            requests = {(engine, url): submit_in_context(pool, fetch_http, engine, url) for engine, url in due}
+        for engine, initial, cursor in cursors:
+            check_cancelled()
+            def fetch(url, diagnostics, use_browser=False):
+                future = requests.get((engine, url))
+                if future is not None and not use_browser:
+                    result, details = future.result()
+                    diagnostics.update(details)
+                    return result
+                return fetch_indexed_page(engine, store["key"], url, timeout, diagnostics=diagnostics,
+                                          **({"use_browser": True} if use_browser else {}))
+            items.extend(_advance(cursor, initial, fetch, progress))
     return items
 
 
@@ -401,9 +438,14 @@ def browser_retry_due(cursor, now=None):
 
 
 def coverage_by_store(db, sku, stores, sellers=None):
+    cursors, sources = coverage_rows(db, sku, stores, sellers)
+    return summarize_store_coverage(stores, cursors, sources)
+
+
+def coverage_rows(db, sku, stores, sellers=None):
     keys = [store["key"] for store in stores]
     if not keys:
-        return []
+        return [], []
     cursors = db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku, ScrapeCursor.store.in_(keys),
                                             ScrapeCursor.kind.in_(OPERATIONAL_KINDS)).all()
     sources = db.query(ProductSource).filter(
@@ -412,6 +454,10 @@ def coverage_by_store(db, sku, stores, sellers=None):
     if sellers:
         from services.seller_selection import seller_matches
         sources=[source for source in sources if seller_matches(sellers,source,source.store,allow_unknown=True)]
+    return cursors, sources
+
+
+def summarize_store_coverage(stores, cursors, sources):
     result = []
     for store in stores:
         key = store["key"]

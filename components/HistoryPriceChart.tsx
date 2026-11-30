@@ -9,8 +9,8 @@ export default function HistoryPriceChart({ series, money }: { series: HistoryPo
       <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
       <XAxis minTickGap={32} dataKey="date" tickFormatter={dateLabel} tick={{ fill: "var(--muted)", fontSize: 10 }} />
       <YAxis width={52} tick={{ fill: "var(--muted)", fontSize: 10 }} />
-      <Tooltip labelFormatter={(label) => dateLabel(String(label))} formatter={(value) => money.format(Number(value))} itemStyle={{ fontSize: "0.9375em" }} contentStyle={{ background: "var(--surface)", borderColor: "var(--border)", borderRadius: 8 }} />
-      <Legend />
+      <Tooltip labelFormatter={(label) => dateLabel(String(label))} formatter={(value) => money.format(Number(value))} itemStyle={{ fontSize: 13, fontWeight: 500 }} contentStyle={{ fontFamily: "inherit", fontSize: 13, lineHeight: 1.4, background: "var(--surface)", borderColor: "var(--border)", borderRadius: 8 }} />
+      <Legend wrapperStyle={{ fontFamily: "inherit", fontSize: 13, fontWeight: 500, lineHeight: 1.4 }} />
       <Line dataKey="minimum" name="Mínimo" stroke="var(--success)" dot={false} />
       <Line dataKey="average" name="Média" stroke="var(--accent)" strokeWidth={2} dot={false} />
       <Line dataKey="maximum" name="Máximo" stroke="var(--muted)" dot={false} />

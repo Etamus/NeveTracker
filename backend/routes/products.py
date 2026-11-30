@@ -55,7 +55,7 @@ from services.scrape_pagination import coverage_by_store
 from services.precise_extraction import run_precise_extraction
 from services.product_resolver import canonical_brand
 from services.structured_products import UNAVAILABLE_STATES, offer_available, seller_scope_key
-from services.store_registry import TARGET_STORES
+from services.store_registry import TARGET_STORES, excluded_store_rows
 from services.extraction_queue import (
     MAX_JOB_SKUS,
     cancel_extraction_job,
@@ -196,7 +196,6 @@ def _latest_products_query(db: Session, sku_filter=None, product_filter=None, *,
 
 
 def _verified_latest_products(query):
-    from services.store_registry import excluded_store_rows
     query = query.filter(~excluded_store_rows(PriceHistory.source, PriceHistory.url))
     return query.filter(~exists().where(
         (ProductSource.sku == Product.sku)
@@ -412,10 +411,13 @@ def list_sku_status(
 ):
     from services.material_index import material_query,material_status_map
     query=material_query(db,q or '')
-    total=query.count()
-    query=query.order_by('sku')
-    if isinstance(page,int):query=query.offset((page-1)*page_size).limit(page_size)
-    keys=[row[0] for row in query.all()]
+    if isinstance(page, int):
+        rows = query.add_columns(func.count().over()).order_by('sku').offset((page-1)*page_size).limit(page_size).all()
+        keys = [row[0] for row in rows]
+        total = rows[0][1] if rows else (query.count() if page > 1 else 0)
+    else:
+        keys = [row[0] for row in query.order_by('sku')]
+        total = len(keys)
     items=list(material_status_map(db,keys).values()) if keys else []
     return {'items':items,'total':total,'page':page if isinstance(page,int) else 1,'page_size':page_size if isinstance(page,int) else total}
 
@@ -850,7 +852,7 @@ def batch_search_products(payload: SkuBatchRequest, db: Session = Depends(get_db
     return create_extraction_job(payload, _actor, db)
 
 
-def _search_sku_summary(sku, payload, db, refreshed_after=None, collection_after=None, resume=False, progress=None, catalog_snapshots=None, listing_snapshots=None):
+def _search_sku_summary(sku, payload, db, refreshed_after=None, collection_after=None, resume=False, progress=None, catalog_snapshots=None, listing_snapshots=None, compact_partial=False):
     # A forced/resumed precise pass will collect anyway. Loading every saved
     # destination first adds a full history scan and cannot change that decision.
     precise_refresh = payload.mode == 'precise' and (payload.force_refresh or resume)
@@ -908,6 +910,7 @@ def _search_sku_summary(sku, payload, db, refreshed_after=None, collection_after
             resume=resume,
             progress=progress,
             api_with_scraping=payload.api_with_scraping,
+            **({"compact_partial": True} if compact_partial else {}),
             stores=payload.stores,
             **({'sellers': payload.sellers} if payload.sellers else {}),
             **({'catalog_snapshots': catalog_snapshots} if catalog_snapshots else {}),
@@ -924,6 +927,8 @@ def _search_sku_summary(sku, payload, db, refreshed_after=None, collection_after
             **({'catalog_snapshots': catalog_snapshots} if catalog_snapshots else {}),
             **({'listing_snapshots': listing_snapshots} if listing_snapshots else {}),
         )
+    if summary.get("checkpoint_only"):
+        return summary, "updated"
     return _apply_summary_metadata(summary, db, sku), "updated"
 
 
@@ -1017,17 +1022,18 @@ def process_extraction_queue_item(sku, options):
                 raise ValueError('Nenhum dos CEPs informados foi localizado.')
         unchanged, snapshots, listings = {}, {}, {}
         scheduled = options.get('kind') == 'scheduled'
-        price_check = scheduled and payload.refresh_if_stale and len(payload.postal_codes) <= 1
-        if price_check and not payload.sellers:
+        price_check = scheduled and payload.refresh_if_stale and not payload.sellers
+        if price_check:
             from services.same_day_refresh import scheduled_price_check
             unchanged, snapshots, listings = scheduled_price_check(
                 db, sku, [key for key in keys if key not in deferred_at_start],
                 payload.postal_code or '01001000', payload.mode, job_created_at=options.get('job_created_at'),
+                supplemental_api=bool(payload.api_with_scraping),
             )
         elif not scheduled and payload.mode == 'precise' and payload.force_refresh and options.get('attempt', 1) == 1 and not payload.sellers:
             from services.same_day_refresh import unchanged_catalog_stores
             unchanged, snapshots = unchanged_catalog_stores(db, sku, keys,
-                payload.postal_codes or [payload.postal_code or '01001000'])
+                payload.postal_codes or [payload.postal_code or '01001000'], supplemental_api=bool(payload.api_with_scraping))
         check_cancelled()
         remaining = [key for key in keys if key not in unchanged]
         if unchanged:
@@ -1045,7 +1051,7 @@ def process_extraction_queue_item(sku, options):
                 payload,
                 db,
                 refreshed_after=(
-                    None if price_check or (payload.mode == "precise" and options.get("attempt", 1) > 1)
+                    None if (scheduled and payload.refresh_if_stale) or (payload.mode == "precise" and options.get("attempt", 1) > 1)
                     else options.get("job_created_at")
                 ),
                 collection_after=options.get("job_created_at") if payload.mode == "precise" else None,
@@ -1059,9 +1065,11 @@ def process_extraction_queue_item(sku, options):
                 ),
                 **({'catalog_snapshots': snapshots} if snapshots else {}),
                 **({'listing_snapshots': listings} if listings else {}),
+                **({'compact_partial': True} if payload.mode == 'precise' and not unchanged else {}),
             )
         check_cancelled()
-        result = _sku_batch_result(db, sku, summary, status)
+        result = ({"sku": sku, "status": "partial"} if summary.get("checkpoint_only")
+                  else _sku_batch_result(db, sku, summary, status))
         if payload.postal_codes and not summary.get('more_work'):
             from services.multi_postal_extraction import collect_destinations
             from services.marketplace_intervention import suspension as pending
@@ -1081,14 +1089,23 @@ def process_extraction_queue_item(sku, options):
             limited = len({issue['store'] for issue in summary['limitations']})
             result['message'] += f' {limited} loja(s) com retorno parcial ou indisponível na consulta rápida.'
         if unchanged:
+            confirmed = [offer for values in unchanged.values() for offer in values]
+            if price_check and len(payload.postal_codes) > 1 and confirmed:
+                from services.multi_postal_extraction import collect_destinations
+                confirmed = collect_destinations(
+                    db, sku, confirmed, payload.postal_codes,
+                    refreshed_after=options.get('job_created_at'), reuse_collected_quotes=True,
+                    progress=lambda message: update_job_progress(options['job_id'], sku, message, db)
+                    if options.get('job_id') else None,
+                )
             if price_check and not remaining:
-                result['_offers'] = cached
+                result['_offers'] = confirmed
             else:
-                result['_offers'] = [*result.get('_offers', []), *(offer for values in unchanged.values() for offer in values)]
+                result['_offers'] = [*result.get('_offers', []), *confirmed]
             result['results_count'] = len(result['_offers'])
             result['stores_count'] = len({offer.get('source') for offer in result['_offers']})
             if price_check:
-                checked = f"Preços conferidos sem alteração em {', '.join(unchanged)}. Registro atualizado com as cotações anteriores."
+                checked = f"Consulta incremental concluída em {', '.join(unchanged)}."
                 result['message'] = f"{result['message']} {checked}" if remaining else checked
             else:
                 result['message'] += ' Preços e disponibilidade conferidos no catálogo; sem alterações em ' + ', '.join(unchanged) + '. Cotações de hoje preservadas com a data original.'
@@ -1218,9 +1235,13 @@ def crawler_control_settings(
     _actor: AuthUser = Depends(require_operator),
     db: Session = Depends(get_db),
 ):
+    latest = db.query(ExtractionJob.started_at, ExtractionJob.mode, ExtractionJob.total_skus).filter(
+        ExtractionJob.started_at.isnot(None),
+    ).order_by(ExtractionJob.started_at.desc(), ExtractionJob.id.desc()).first()
     return {
         **serialize_control(get_control(db)),
         "last_extraction_at": db.query(func.max(PriceHistory.timestamp)).scalar(),
+        "latest_execution": dict(latest._mapping) if latest else None,
     }
 
 
@@ -1638,7 +1659,7 @@ def _summary_sku_page(db, date_order, page, page_size):
         ProductSource.url == candidate.url, ProductSource.seller == candidate.store,
         ProductSource.validation_status.in_(HIDDEN_CURRENT_SOURCE_STATUSES)).correlate(Product, candidate).exists())
     newest = (select(candidate.id).where(candidate.product_id == Product.id,
-        candidate.id == latest_at_destination, ~invalid)
+        candidate.id == latest_at_destination, ~invalid, ~excluded_store_rows(candidate.source, candidate.url))
         .order_by(candidate.timestamp.desc(), candidate.id.desc()).limit(1).correlate(Product).scalar_subquery())
     present = (select(Product.sku.label('sku'), PriceHistory.timestamp.label('last_update'))
         .select_from(Product).join(PriceHistory, PriceHistory.id == newest)
@@ -1858,19 +1879,30 @@ def export_analytics_sheet(
 
 
 def _unfiltered_offer_total():
-    # There is exactly one current row per (listing, destination), including
-    # NULL destinations. Count keys using the covering index, then subtract
-    # only current rows rejected by the (usually much smaller) source table.
+    from services.store_registry import excluded_store_source, excluded_store_link
+    # Count indexed destination keys and subtract the union of rejected rows.
     destinations = (select(PriceHistory.product_id, PriceHistory.destination_zip)
         .join(Product, Product.id == PriceHistory.product_id)
         .group_by(PriceHistory.product_id, PriceHistory.destination_zip).subquery())
-    excluded = (select(func.count(func.distinct(PriceHistory.id))).select_from(ProductSource)
+    latest = PriceHistory.id == latest_price_at_destination(PriceHistory)
+    invalid = (select(PriceHistory.id).select_from(ProductSource)
         .join(Product, Product.sku == ProductSource.sku)
         .join(PriceHistory, (PriceHistory.product_id == Product.id) & (PriceHistory.url == ProductSource.url)
               & (PriceHistory.store == ProductSource.seller))
-        .where(ProductSource.validation_status.in_(HIDDEN_CURRENT_SOURCE_STATUSES),
-               PriceHistory.id == latest_price_at_destination(PriceHistory)).correlate(None).scalar_subquery())
-    return select(func.count()).select_from(destinations).scalar_subquery() - excluded
+        .where(ProductSource.validation_status.in_(HIDDEN_CURRENT_SOURCE_STATUSES), latest))
+
+    def excluded_values(column, criterion):
+        # Apply domain/name matching once per distinct indexed value across all CEPs.
+        # OFFSET prevents SQLite from pushing string matching into the history scan.
+        values = select(column.label('value')).distinct().offset(0).subquery()
+        return select(values.c.value).where(criterion(values.c.value))
+
+    banned = (select(PriceHistory.id).join(Product, Product.id == PriceHistory.product_id)
+        .where(or_(PriceHistory.source.in_(excluded_values(PriceHistory.source, excluded_store_source)),
+                   PriceHistory.url.in_(excluded_values(PriceHistory.url, excluded_store_link))), latest))
+    rejected = invalid.union(banned).subquery()
+    return (select(func.count()).select_from(destinations).scalar_subquery()
+            - select(func.count()).select_from(rejected).scalar_subquery())
 
 
 @product_router.get("/analytics/sheet", dependencies=[Depends(get_current_user)])

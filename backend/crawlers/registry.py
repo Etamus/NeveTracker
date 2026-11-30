@@ -1,5 +1,5 @@
 from crawlers import amazon, comclick, dufrio, friolar, goldservice, leroy, magalu, mgparts, mota
-from crawlers.mercado_livre import collect_mercado_livre
+from crawlers.mercado_livre_public import collect_public_product
 from crawlers.shopee import collect_shopee
 
 
@@ -26,7 +26,7 @@ HTTP_COLLECTORS = {
 
 def collect_product_source(source, identity, postal_code=None, timeout=15):
     if source.store == "mercado_livre":
-        return collect_mercado_livre(source, identity, postal_code, timeout)
+        return collect_public_product(source, identity, postal_code, timeout)
     if source.store == "shopee":
         return collect_shopee(source, identity, postal_code, timeout)
     collector = HTTP_COLLECTORS.get(source.store)

@@ -13,6 +13,34 @@ from services import extraction_queue
 
 
 class ExtractionQueueTests(unittest.TestCase):
+    def test_new_scheduled_slot_replaces_previous_once_and_preserves_finished_work(self):
+        from services import extraction_scheduler as scheduler
+        from threading import Event
+        skus = self._skus(3)
+        with patch.object(scheduler, 'SessionLocal', self.session_factory), patch.object(scheduler, '_known_skus', return_value=skus):
+            old = scheduler._run_cycle('01001000', '2026-11-30-0900', True)
+            with self.session_factory() as db:
+                first, second, _ = [row.id for row in db.get(ExtractionJob, old['id']).items]
+            extraction_queue._mark_item_running(old['id'], first)
+            extraction_queue._finish_item(old['id'], first, {'status': 'updated', 'results_count': 4})
+            extraction_queue._mark_item_running(old['id'], second)
+            manual = extraction_queue.enqueue_extraction_job(skus, kind='manual')
+            event = Event()
+            with patch.dict(extraction_queue._batch_events, {old['id']: event}):
+                new = scheduler._run_cycle('02022010', '2026-11-30-1100', True)
+            self.assertTrue(event.is_set())
+            self.assertIsNone(scheduler._run_cycle('02022010', '2026-11-30-1100', True))
+            self.assertIsNone(scheduler._run_cycle('01001000', '2026-11-30-0900', True))
+            with self.session_factory() as db:
+                previous = db.get(ExtractionJob, old['id'])
+                self.assertEqual((previous.status, previous.processed_skus), ('cancelled', 1))
+                self.assertEqual((db.get(ExtractionJobItem, first).status, db.get(ExtractionJobItem, first).results_count), ('completed', 4))
+                self.assertEqual(db.get(ExtractionJobItem, second).status, 'cancelled')
+                self.assertEqual(db.get(ExtractionJob, manual['id']).status, 'queued')
+                replacement = db.get(ExtractionJob, new['id'])
+                self.assertEqual((replacement.status, replacement.postal_code, len(replacement.items)), ('queued', '02022010', 3))
+                self.assertEqual(db.query(ExtractionJob).count(), 3)
+
     def test_priorities_run_first_and_leave_the_other_store_in_quick_mode(self):
         from models.product import CrawlerControl
         import json
@@ -62,6 +90,24 @@ class ExtractionQueueTests(unittest.TestCase):
         self.assertEqual(lightweight['store_steps_done'], state['store_steps_done'])
         self.assertNotIn('quotes_checked', lightweight)
         self.assertFalse(any('lead_time_quotes' in sql or 'offer_observations' in sql for sql in queries))
+
+    def test_quick_result_count_excludes_old_observations_and_navbar_copies(self):
+        from datetime import datetime, timedelta
+        from models.product import OfferObservation
+        from services.scraper_service import _save_result
+        skus = self._skus(3)
+        job = extraction_queue.enqueue_extraction_job(skus, mode='quick', stores=['dufrio'])
+        with self.session_factory() as db:
+            db.get(ExtractionJob, job['id']).started_at = datetime.utcnow()
+            for sku in skus:
+                _save_result(dict(sku=sku, name=sku, category=None, brand=None, image_url=None,
+                                  price=42, store='Dufrio', source='Dufrio',
+                                  url=f'https://www.dufrio.com.br/{sku}', destination_zip='01001000'), db)
+            db.query(OfferObservation).filter_by(sku=skus[1]).update({'origin': 'navbar_copy'})
+            db.query(OfferObservation).filter_by(sku=skus[2]).update({'observed_at': datetime.utcnow() - timedelta(days=1)})
+            db.commit()
+        state = extraction_queue.get_extraction_job(job['id'])
+        self.assertEqual((state['observed_skus'], state['observations_saved'], state['processed_skus']), (1, 1, 0))
 
     def test_progress_never_commits_parent_pending_changes(self):
         job=extraction_queue.enqueue_extraction_job(self._skus(1),mode='precise')

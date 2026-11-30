@@ -93,7 +93,7 @@ def search_url(store, term):
         "brastemp": "https://www.brastemp.com.br/s?q={term}",
         "leroy_merlin": "https://www.leroymerlin.com.br/busca?q={term}",
         "shopee": "https://shopee.com.br/search?keyword={term}",
-        "dufrio": "https://www.dufrio.com.br/catalogsearch/result/?q={term}",
+        "dufrio": "https://www.dufrio.com.br/busca?busca={term}",
         "friolar": "https://www.friolarpecas.com.br/buscar?q={term}",
         "refrigeracao_mota": "https://www.refrigeracaomota.com.br/?s={term}&post_type=product",
         "mg_parts": "https://www.mgparts.com.br/search?type=product&q={term}",
@@ -120,7 +120,7 @@ def _same_store_url(base, href, host):
     return absolute.split("#", 1)[0]
 
 
-SEARCH_QUERY_FIELDS = {'s','q','query','ft','search','searchTerm','searchQuery','keyword','keywords','k','searchtext','term','text','search_query'}
+SEARCH_QUERY_FIELDS = {'s','q','query','ft','search','searchTerm','searchQuery','keyword','keywords','k','searchtext','term','text','search_query','busca'}
 
 
 def preserve_search_scope(initial_url, next_url):
@@ -325,6 +325,7 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
             host = "magazinevoce.com.br"
     items = []
     seen = set()
+    discarded_identifier_cards = False
 
     if store == "amazon":
         for card in soup.select('div[data-component-type="s-search-result"]'):
@@ -361,18 +362,20 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
     else:
         query = parse_qs(urlparse(url).query)
         search_term = next(
-            (value[0] for key in ("q", "s", "keyword", "query", "palavra_busca")
+            (value[0] for key in ("q", "s", "keyword", "query", "palavra_busca", "busca")
              if (value := query.get(key))),
             "",
         )
         identifier = re.sub(r"[^a-z0-9]", "", search_term.lower())
-        is_identifier_search = bool(re.fullmatch(r"[a-z]*\d{5,}", identifier))
+        # Stripping spaces before classifying the query turns full descriptions
+        # such as "Prateleira ... 326063836 326063836" into apparent part codes.
+        is_identifier_search = bool(len(search_term.split()) == 1 and re.fullmatch(r"[a-z]*\d{5,}", identifier))
         selectors = {
             "electrolux": "a[href*='/p']", "midea": "a[href*='/p']",
             "consul": "a[href*='/p']", "brastemp": "a[href*='/p']",
             "leroy_merlin": ".product-card a[href], a[href*='/produto/']",
             "shopee": "a[href*='-i.'], a[href*='/product/']",
-            "dufrio": "li.product a[href], .product-item a[href]",
+            "dufrio": ".listing-products a.product-card__link[href], li.product a[href], .product-item a[href]",
             "friolar": ".listagem-item .nome-produto[href]",
             "refrigeracao_mota": "li.product a.product-loop-title[href]",
             "mg_parts": "product-card .product-card-title[href], .product-card a[href*='/products/']",
@@ -385,6 +388,8 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
             if store in {'electrolux', 'midea', 'consul', 'brastemp'} and (not product_url or not urlparse(product_url).path.rstrip('/').endswith('/p')):
                 continue
             title = link.get_text(" ", strip=True) or link.get("title") or ""
+            if store == 'dufrio' and (heading := link.select_one('h3.name-display')):
+                title = heading.get_text(" ", strip=True)
             if store == "refrigeracao_mota":
                 card = link.find_parent("li", class_="product")
                 name_node = card.select_one(".woocommerce-loop-product__title") if card else None
@@ -392,21 +397,36 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
             if is_identifier_search and identifier not in re.sub(
                 r"[^a-z0-9]", "", f"{title} {product_url}".lower()
             ):
+                if store in {'friolar', 'gold_service'} and product_url and title and link.css.closest('#listagemProdutos'):
+                    if re.search(r'\b(?:W\d{8}|\d{7,})\b', title, re.I):
+                        discarded_identifier_cards = True
+                    elif product_url not in seen:
+                        # Loja Integrada can match the merchant's internal SKU
+                        # without printing it on the listing card.
+                        seen.add(product_url)
+                        items.append({"name": title, "url": product_url, "seller": SEARCH_LABELS[store],
+                                      "_requires_pdp_verification": True})
                 if store == 'mg_parts' and product_url and title and not re.search(r'\bW\d{8}\b', title, re.I):
                     # Shopify can search variant SKUs that are absent from the
                     # card title/URL. These URLs must be verified in the PDP.
-                    items.append({"name": title, "url": product_url, "seller": SEARCH_LABELS[store],
-                                  "_requires_pdp_verification": True})
+                    if product_url not in seen:
+                        seen.add(product_url)
+                        items.append({"name": title, "url": product_url, "seller": SEARCH_LABELS[store],
+                                      "_requires_pdp_verification": True})
                 continue
             if product_url and title and product_url not in seen:
                 seen.add(product_url)
                 card = link.css.closest('product-card, .product-card') if store == 'mg_parts' else None
                 sold_out = card is not None and card.select_one('.badge.out-of-stock') is not None
+                if store == 'dufrio':
+                    sold_out = bool(re.search(r'\b(?:sem estoque|indisponível|esgotado)\b', link.get_text(" ", strip=True), re.I))
                 price = None if sold_out else _search_card_price(link, store)
+                if store == 'dufrio' and not sold_out and (cash := link.select_one('.prices-display__price-cash')):
+                    price = number(cash.get_text('', strip=True))
                 items.append({"name": title, "url": product_url, "seller": SEARCH_LABELS[store],
                               **({"availability": "out_of_stock"} if sold_out else {}),
                               **({"price": price} if price is not None else {})})
-        if store == "dufrio" and final_url != url:
+        if store == "dufrio" and final_url != url and valid_product_url(final_url, store):
             title_node = soup.select_one("h1")
             title = title_node.get_text(" ", strip=True) if title_node else ""
             if title and final_url not in seen:
@@ -415,9 +435,25 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
     if store == 'mg_parts' and any(not item.get('_requires_pdp_verification') for item in items):
         items = [item for item in items if not item.get('_requires_pdp_verification')]
     next_url = _next_page(soup, final_url, host)
+    if store == 'dufrio' and soup.select_one('.listing-products'):
+        # The cards and total render before the navigation buttons on some pages.
+        display = soup.select_one('.view-listing__toolbar .display-results')
+        display_text = display.get_text(' ', strip=True) if display else ''
+        bounds = re.search(r'Exibindo\s+\d[\d.]*\s*[-–]\s*(\d[\d.]*)\s+de\s+(\d[\d.]*)', display_text, re.I)
+        if bounds:
+            has_more = int(bounds[1].replace('.', '')) < int(bounds[2].replace('.', ''))
+            next_url = None
+        else:
+            has_more = soup.select_one('button[aria-label="Próxima página"]:not([disabled]):not([aria-disabled="true"])')
+        parsed = urlparse(final_url)
+        params = parse_qs(parsed.query)
+        current = params.get('pg', ['1'])[0]
+        if has_more and current.isdigit():
+            params['pg'] = [str(int(current) + 1)]
+            next_url = parsed._replace(query=urlencode(params, doseq=True)).geturl()
     if store == "mercado_livre":
         next_url = ml_next or next_url
-    if not items and not next_url:
+    if not items and not next_url and not discarded_identifier_cards:
         no_results = re.search(
             r"nenhum(?:a)? (?:produto|resultado|an[uú]ncio)|sem resultados|no results",
             soup.get_text(" ", strip=True), re.I,

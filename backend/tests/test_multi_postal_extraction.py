@@ -507,6 +507,25 @@ class MultiPostalTests(unittest.TestCase):
         self.assertEqual({row['uf'] for row in result},{'SP'})
         self.assertEqual({row['days_type']: row['average'] for row in result},{'business':4,'calendar':8})
 
+    def test_database_lead_time_requires_exact_navbar_skus_before_reading_database(self):
+        from services.database_lead_time import saved_delivery_ranges
+        for empty in ('', '  ', ', ;'):
+            self.assertEqual(saved_delivery_ranges(None, empty, 'local filter', ['Brastemp'], [], [],
+                                                   ['01001-000'], None, None), [])
+
+    def test_database_lead_time_selected_skus_keep_state_of_custom_saved_destination(self):
+        from services.database_lead_time import saved_delivery_ranges
+        for sku, days in [('BRM46MB', 4), ('BWF18AB', 6), ('BRM46MBANA', 20)]:
+            _save_result({**self.item, 'sku': sku, 'name': sku, 'url': f'https://www.brastemp.com.br/{sku}/p',
+                          'destination_zip': '02022010', 'delivery_max_days': days}, self.db)
+        # An older quote for another item supplies only the UF for this custom CEP.
+        self.db.add(LeadTimeQuote(quote_key='postal-reference', sku='OTHER', source='Brastemp', seller='Other',
+                                  url=self.item['url'], postal_code='02022010', uf='SP', status='quoted',
+                                  delivery_max_days=30, item_json='{}'))
+        self.db.commit()
+        rows = saved_delivery_ranges(self.db, 'brm46mb,BWF18AB', '', [], [], [], ['02022-010'], None, None)
+        self.assertEqual([(r['uf'], r['count'], r['average']) for r in rows], [('SP', 2, 5)])
+
     def test_shipping_map_uses_custom_postal_without_borrowing_capital_quote(self):
         from services.lead_time_service import get_shipping_map
         _save_result({**self.item,'destination_zip':'01002020','shipping_cost':12},self.db)

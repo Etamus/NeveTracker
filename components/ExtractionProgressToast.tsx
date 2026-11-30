@@ -1,10 +1,13 @@
 import { ChevronDown, CircleX, Download, Minus } from "lucide-react";
+import { createPortal } from "react-dom";
 import { useState } from "react";
 import type { ExtractionJob } from "../models/product.model";
 import ExtractionElapsedTime from "./ExtractionElapsedTime";
+import useExtractionEstimate from "./useExtractionEstimate";
 import OrbitingSpheres from "./OrbitingSpheres";
 
 const retryClock = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short", timeZone: "America/Sao_Paulo" });
+const percentFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 
 function retryMessage(value?: string) {
   const retryAt = value ? new Date(value) : null;
@@ -21,19 +24,27 @@ export default function ExtractionProgressToast({ job, title, startedAt, current
 }) {
   const [minimized, setMinimized] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const estimate = useExtractionEstimate(job, startedAt, connectionLost);
   const progress = Math.min(100, Math.max(0, job.mode === "precise"
-    ? 100 * (job.store_steps_done ?? 0) / Math.max(1, job.store_steps_total ?? 0) : job.progress_percent));
+    ? job.work_progress_percent ?? job.progress_percent : job.progress_percent));
+  const percentage = `${percentFormat.format(progress)}%`;
   const owner = job.owner_user_id === currentUserId;
-  if (minimized) return <button type="button" className="icon-only-button extraction-job-mini" onClick={() => setMinimized(false)} aria-label="Restaurar andamento da extração" data-tooltip={`${title} · ${Math.round(progress)}%`}>
+  if (minimized) return <button type="button" className="icon-only-button extraction-job-mini" onClick={() => setMinimized(false)} aria-label="Restaurar andamento da extração" data-tooltip={`${title} · ${percentage}`}>
     <svg viewBox="0 0 44 44" role="progressbar" aria-label="Progresso da extração" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
       <circle cx="22" cy="22" r="19" className="extraction-job-mini__track" />
       <circle cx="22" cy="22" r="19" pathLength="100" strokeDasharray="100" strokeDashoffset={100 - progress} className="extraction-job-mini__value" />
     </svg><Download size={17} aria-hidden="true" />
   </button>;
-  return <aside className="extraction-job-card extraction-job-card--active extraction-job-card--floating" role="status" aria-live="polite">
+  return createPortal(<aside className="extraction-job-card extraction-job-card--active extraction-job-card--floating" role="status" aria-live="polite">
     <div className="extraction-job-card__head">
       <span className="extraction-job-card__icon"><OrbitingSpheres size={20} paused={job.status === "paused" || job.status === "waiting_access"} /></span>
-      <span className="extraction-job-card__copy"><strong>{title}</strong><small>{job.mode === "precise" ? `${job.visited_skus} de ${job.total_skus} SKUs iniciados` : `${job.processed_skus} de ${job.total_skus} SKUs concluídos`}</small><ExtractionElapsedTime startedAt={startedAt} /></span>
+      <span className="extraction-job-card__copy">
+        <strong title={job.mode === "precise" ? "Progresso estimado por SKUs iniciados, lojas verificadas e SKUs finalizados" : undefined}>{title} ({percentage})</strong>
+        <small>{job.observed_skus == null ? "Consultando resultados gravados…" :
+          `${job.observed_skus} de ${job.total_skus} ${job.total_skus === 1 ? "SKU atualizado" : "SKUs atualizados"}`}</small>
+        <ExtractionElapsedTime startedAt={startedAt} />
+        <small>{estimate}</small>
+      </span>
       <div className="extraction-job-card__actions">
         <button type="button" className="icon-only-button button-quiet" data-tooltip="Minimizar" aria-label="Minimizar andamento da extração" onClick={() => setMinimized(true)}><Minus size={17} /></button>
         {canCancel && !connectionLost && !job.cancel_requested && <button type="button" className="icon-only-button button-quiet" disabled={cancelPending} onClick={onCancel} data-tooltip="Cancelar extração" aria-label="Cancelar extração"><CircleX size={18} /></button>}
@@ -56,5 +67,5 @@ export default function ExtractionProgressToast({ job, title, startedAt, current
       </div>}
       {!!job.active_skus?.length && <div className="extraction-job-workers">{job.active_skus.map(item => <div key={item.sku}><strong>{item.sku}</strong><span data-tooltip={item.message}>{item.message || "Iniciando coleta"}</span>{!!item.progress?.total && <div className="extraction-worker-progress" role="progressbar" aria-label={`Cotações de ${item.sku}`} aria-valuemin={0} aria-valuemax={item.progress.total} aria-valuenow={item.progress.done ?? 0}><span style={{ width: `${Math.min(100, 100 * (item.progress.done ?? 0) / item.progress.total)}%` }} /></div>}</div>)}</div>}
     </div>}
-  </aside>;
+  </aside>, document.querySelector(".app-shell") || document.body);
 }

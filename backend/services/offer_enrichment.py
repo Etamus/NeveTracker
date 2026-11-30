@@ -24,6 +24,7 @@ DETAIL_CACHE = TTLCache(maxsize=600, ttl=3600)
 DETAIL_CACHE_LOCK = RLock()
 DETAIL_WORKERS = 8
 DEFAULT_REFERENCE_POSTAL_CODE = "01001000"
+LOJA_INTEGRADA_HOSTS = {"friolarpecas.com.br", "www.friolarpecas.com.br", "goldservice.com.br", "www.goldservice.com.br"}
 
 
 def normalize_postal_code(value):
@@ -231,14 +232,19 @@ def _loja_integrada_shipping(session, soup, html, url, postal_code):
     if not product_match or not endpoint_match:
         return {}
 
+    endpoint = urljoin(url, endpoint_match.group(1))
+    origin = urlparse(url)
+    target = urlparse(endpoint)
+    if target.scheme != 'https' or target.netloc != origin.netloc:
+        return {}
     response = session.get(
-        endpoint_match.group(1),
+        endpoint,
         params={
             "cep": postal_code,
             "produto_id": product_match.group(1),
             "quantidade": 1,
         },
-        headers={**_headers(url, "application/json"), "X-Requested-With": "XMLHttpRequest"},
+        headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
         timeout=12,
     )
     if response.status_code != 200:
@@ -343,27 +349,30 @@ def _postal_state(session, postal_code):
     return None
 
 
-def _shopify_shipping(session, url, postal_code, sku=None):
-    product_url = url.split("?", 1)[0].rstrip("/")
-    product_response = session.get(
-        f"{product_url}.js",
-        headers=_headers(url, "application/json"),
-        timeout=12,
-    )
-    if product_response.status_code != 200:
-        return {}
-    try:
-        product = product_response.json()
-    except ValueError:
-        return {}
-    variants = product.get("variants") or []
-    variant_id = (parse_qs(urlparse(url).query).get("variant") or [None])[0]
-    variant = next((item for item in variants if (
-        variant_id and str(item.get("id")) == variant_id
-        or not variant_id and sku and str(item.get("sku") or "").upper() == str(sku).upper()
-    )), None)
-    if variant is None and len(variants) == 1:
-        variant = variants[0]
+def _shopify_shipping(session, url, postal_code, sku=None, verified_variant=None):
+    variant = verified_variant if (verified_variant and verified_variant.get('url') == url and
+                                   verified_variant.get('sku') == sku) else None
+    if variant is None:
+        product_url = url.split("?", 1)[0].rstrip("/")
+        product_response = session.get(
+            f"{product_url}.js",
+            headers=_headers(url, "application/json"),
+            timeout=12,
+        )
+        if product_response.status_code != 200:
+            return {}
+        try:
+            product = product_response.json()
+        except ValueError:
+            return {}
+        variants = product.get("variants") or []
+        variant_id = (parse_qs(urlparse(url).query).get("variant") or [None])[0]
+        variant = next((item for item in variants if (
+            variant_id and str(item.get("id")) == variant_id
+            or not variant_id and sku and str(item.get("sku") or "").upper() == str(sku).upper()
+        )), None)
+        if variant is None and not variant_id and len(variants) == 1:
+            variant = variants[0]
     if variant is None:
         return {}
     if not variant.get("available"):
@@ -608,7 +617,8 @@ def _fetch_details_uncached(url, current_price, postal_code=None, item=None):
             from types import SimpleNamespace
             response = SimpleNamespace(status_code=200, text=context['html'], url=context['page_url'], headers={})
         else:
-            response = session.get(url, headers=_headers(url), timeout=12)
+            headers = {"Accept": "text/html"} if parsed.hostname in LOJA_INTEGRADA_HOSTS else _headers(url)
+            response = session.get(url, headers=headers, timeout=12)
         if re.search(r'(?:electrolux|midea|consul|brastemp)\.com\.br$', parsed.hostname or '', re.I):
             from services.http_client import recover_public_html
             response = recover_public_html(response, url, 12)
@@ -631,6 +641,14 @@ def _fetch_details_uncached(url, current_price, postal_code=None, item=None):
             **_parse_payment_details(text, offer_price(_offer) if _offer and offer_price(_offer) is not None else current_price),
             **_jsonld_offer_details(soup, item, postal_code, response.url or url, selected_offer=(_offer, ambiguous)),
         }
+        if parsed.hostname in {'dufrio.com.br', 'www.dufrio.com.br'} and str(
+                (item or {}).get('seller') or (item or {}).get('store') or '').casefold() == 'dufrio':
+            from services.structured_products import dufrio_cash_price
+            cash = dufrio_cash_price(soup)
+            if cash is not None:
+                details['cash_price'] = cash
+                if details.get('installment_price') is not None:
+                    details['payment_difference'] = round(max(0, details['installment_price'] - cash), 2)
         if item and _offer:
             from services.fulfillment import fulfillment_details
             details.update(prepared['fulfillment'] if prepared else fulfillment_details(response.text, item.get('source') or '', item.get('seller') or item.get('store') or ''))
@@ -640,14 +658,15 @@ def _fetch_details_uncached(url, current_price, postal_code=None, item=None):
             try:
                 if re.search(r'(?:electrolux|midea|consul|brastemp)\.com\.br$', parsed.hostname or '', re.I):
                     shipping = _manufacturer_shipping(session, soup, url, postal_code, item)
-                elif re.search(r"friolar|goldservice", parsed.netloc, re.I):
+                elif parsed.hostname in LOJA_INTEGRADA_HOSTS:
                     shipping = _loja_integrada_shipping(
                         session, soup, response.text, url, postal_code
                     )
                 elif "dufrio.com.br" in parsed.netloc:
                     shipping = _dufrio_shipping(session, soup, url, postal_code)
                 elif "mgparts.com.br" in parsed.netloc:
-                    shipping = _shopify_shipping(session, url, postal_code, sku=(item or {}).get("sku"))
+                    shipping = _shopify_shipping(session, url, postal_code, sku=(item or {}).get("sku"),
+                                                 verified_variant=(item or {}).get("_shopify_variant"))
                 elif "comclick.com.br" in parsed.netloc:
                     shipping = _tray_shipping(session, soup, url, postal_code)
                 elif "mercadolivre.com" in parsed.netloc:

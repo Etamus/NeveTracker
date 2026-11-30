@@ -262,13 +262,8 @@ def history_report(db, start, end, skus=None, sources=None, brands=None, carry=T
             'first_observation': db.query(OfferObservation.observed_at).order_by(OfferObservation.observed_at).limit(1).scalar()}
 
 
-def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=None, start=None, end=None, search=''):
-    if dimension not in {'source', 'brand'} or not left or not right or left == right:
-        raise ValueError('Escolha duas lojas ou marcas diferentes.')
+def _comparison_candidates(db, skus, sources, start, end):
     rows = verified_observations(db.query(OfferObservation), current=not (start or end))
-    groups = [_label(left), _label(right)] if dimension == 'source' else [canonical_brand(left), canonical_brand(right)]
-    if dimension == 'source':
-        rows = rows.filter(OfferObservation.source.in_(groups))
     if start and end and end<start:
         raise ValueError('A data final deve ser igual ou posterior à data inicial.')
     if start:
@@ -281,6 +276,10 @@ def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=N
         rows = rows.filter(OfferObservation.sku.in_(skus))
     if sources:
         rows = rows.filter(OfferObservation.source.in_([_label(value) for value in sources]))
+    return rows
+
+
+def _latest_comparison_offers(db, rows, brands, search):
     latest_rows = rows.with_entities(OfferObservation.id.label('id'), func.row_number().over(
         partition_by=(OfferObservation.sku, OfferObservation.source, OfferObservation.seller, OfferObservation.url),
         order_by=(OfferObservation.observed_at.desc(), OfferObservation.id.desc()),
@@ -290,12 +289,37 @@ def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=N
         select(latest_rows.c.id).where(latest_rows.c.position == 1)))
     if brands:
         rows = rows.filter(OfferObservation.brand.in_([canonical_brand(value) for value in brands]))
-    if dimension == 'brand':
-        # The brand may have been corrected since a previous check of the same ad.
-        rows = rows.filter(OfferObservation.brand.in_(groups))
     matches = report_search_predicate(search)
     if matches is not None:
         rows = rows.filter(matches)
+    return rows
+
+
+def comparison_sources(db, skus, sources=None, brands=None, start=None, end=None, search=''):
+    rows = _comparison_candidates(db, skus, sources, start, end)
+    source = OfferObservation.source
+    if not (skus or brands or search or start or end):
+        # Enumerate the indexed names, then stop at the first verified offer
+        # per store. A global DISTINCT after verification visits every snapshot.
+        names = db.query(source.label('name')).filter(source != '').distinct().subquery()
+        verified = rows.filter(source == names.c.name).correlate(names).exists()
+        return [name for (name,) in db.query(names.c.name).filter(verified).order_by(names.c.name)]
+    if brands or search:
+        rows = _latest_comparison_offers(db, rows, brands, search)
+    return [name for (name,) in rows.with_entities(source).filter(source != '').distinct().order_by(source)]
+
+
+def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=None, start=None, end=None, search=''):
+    if dimension not in {'source', 'brand'} or not left or not right or left == right:
+        raise ValueError('Escolha duas lojas ou marcas diferentes.')
+    rows = _comparison_candidates(db, skus, sources, start, end)
+    groups = [_label(left), _label(right)] if dimension == 'source' else [canonical_brand(left), canonical_brand(right)]
+    if dimension == 'source':
+        rows = rows.filter(OfferObservation.source.in_(groups))
+    rows = _latest_comparison_offers(db, rows, brands, search)
+    if dimension == 'brand':
+        # The brand may have been corrected since a previous check of the same ad.
+        rows = rows.filter(OfferObservation.brand.in_(groups))
     latest = rows.all()
     result, by_sku = [], defaultdict(lambda: [[], []])
     for index, group in enumerate(groups):

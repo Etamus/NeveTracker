@@ -3,6 +3,7 @@ import json
 from datetime import datetime
 from urllib.parse import urlsplit, parse_qs
 from bs4 import BeautifulSoup
+from lxml import etree
 from curl_cffi.requests import Session
 from services.extraction_resources import pooled_curl_session, request_slot
 from services.structured_products import shipping_sort_key, LOGISTICS_FIELDS
@@ -19,15 +20,32 @@ QUERY = '''query shippingQuery($shippingRequest: ShippingRequest!) {
 }'''
 
 
+def _published_page(html):
+    # The product payload lives in one script. libxml's HTML parser avoids
+    # constructing a Python object for every product-card and layout element.
+    try:
+        tree = etree.HTML(html)
+    except (etree.ParserError, ValueError):
+        tree = None
+    script = tree.find(".//script[@id='__NEXT_DATA__']") if tree is not None else None
+    if script is not None and script.text:
+        try:
+            return json.loads(script.text)['props']['pageProps']
+        except (ValueError, KeyError, TypeError):
+            pass
+    node = BeautifulSoup(html, 'html.parser').select_one('script#__NEXT_DATA__')
+    if not node:
+        raise ValueError('A página do Magalu não liberou os dados do produto.')
+    return json.loads(node.get_text())['props']['pageProps']
+
+
 def product_page(url, timeout=12):
     host=urlsplit(url).hostname
     if host not in {'www.magazineluiza.com.br','www.magazinevoce.com.br'}:
         raise ValueError('URL fora da loja Magalu.')
     with request_slot('magalu'), pooled_curl_session(Session) as session:
         response=session.get(url,timeout=(5,timeout));response.raise_for_status()
-    node=BeautifulSoup(response.text,'html.parser').select_one('script#__NEXT_DATA__')
-    if not node:raise ValueError('A página do Magalu não liberou os dados do produto.')
-    page=json.loads(node.get_text())['props']['pageProps']
+    page = _published_page(response.text)
     product=page['data']['product']
     expected=(parse_qs(urlsplit(url).query).get('seller_id') or [None])[0]
     if expected and product.get('seller',{}).get('id')!=expected:

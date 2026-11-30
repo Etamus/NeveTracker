@@ -20,7 +20,7 @@ class MaterialManagementTests(unittest.TestCase):
   Base.metadata.create_all(self.engine);self.db=sessionmaker(bind=self.engine)()
   self.addCleanup(self.engine.dispose);self.addCleanup(self.db.close)
   app=FastAPI();app.include_router(product_router,prefix='/products')
-  self.actor=SimpleNamespace(id=1,role='developer',logistics_postal_code='99999999')
+  self.actor=SimpleNamespace(id=1,username='ADMIN_TEST',is_owner=False,is_admin=True,role='administrator',logistics_postal_code='99999999')
   app.dependency_overrides[get_db]=lambda:self.db
   for dependency in [get_current_user,require_developer,get_optional_current_user]:app.dependency_overrides[dependency]=lambda:self.actor
   self.client=TestClient(app);self.addCleanup(self.client.close)

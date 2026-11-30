@@ -73,6 +73,17 @@ class AnalysisTests(unittest.TestCase):
         _save_result({**self.item, 'is_cached': True, 'captured_at': '2020-01-01T00:00:00'}, self.db); self.db.commit()
         self.assertEqual(self.db.query(OfferObservation).count(), 1)
 
+    def test_comparison_store_choices_respect_sku_period_and_filters(self):
+        self.observe('2026-11-10T12:00:00')
+        self.observe('2026-11-11T12:00:00', source='Shopee', url='https://shopee.com.br/product/1/2')
+        self.observe('2026-11-11T12:00:00', sku='OTHER', source='Amazon', url='https://www.amazon.com.br/dp/0123456789')
+        _, client = self.client()
+        path = '/analysis/comparison/sources'
+        params = {'skus': 'W11199342'}
+        self.assertEqual(client.get(path, params=params).json(), ['Magazine Luiza', 'Shopee'])
+        self.assertEqual(client.get(path, params={**params, 'end':'2026-11-10', 'brand':'Brastemp', 'search':'Filtro'}).json(), ['Magazine Luiza'])
+        self.assertEqual(client.get(path, params={'skus':'UNKNOWN'}).json(), [])
+
     def test_all_history_includes_older_years_and_exports_same_period(self):
         self.observe('2024-01-01T12:00:00')
         self.observe('2026-11-17T12:00:00', price=120)
@@ -261,9 +272,13 @@ class AnalysisTests(unittest.TestCase):
         self.db.commit()
         current = compare_groups(self.db, 'source', 'Magazine Luiza', 'Brastemp')
         self.assertEqual(current['groups'][0]['offers'], 0)
+        _, client = self.client()
+        self.assertEqual(client.get('/analysis/comparison/sources').json(), [])
+        self.observe('2026-11-02T13:00:00', source='Shopee', url='https://shopee.com.br/product/1/2')
+        self.assertEqual(client.get('/analysis/comparison/sources').json(), ['Shopee'])
         historical = compare_groups(self.db, 'source', 'Magazine Luiza', 'Brastemp', end=date(2026, 11, 2))
         self.assertEqual(historical['groups'][0]['offers'], 1)
-        self.assertEqual(history_report(self.db, date(2026, 11, 2), date(2026, 11, 2))['total'], 1)
+        self.assertEqual(history_report(self.db, date(2026, 11, 2), date(2026, 11, 2))['total'], 2)
 
     def test_comparison_does_not_resurrect_old_brand_after_correction(self):
         self.observe('2026-11-01T12:00:00', brand='Brastemp')
@@ -333,23 +348,29 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(sheet.cell(2,6).data_type, 's')
         self.assertTrue(sheet.cell(2,6).value.startswith("'="))
 
-    def test_api_and_html_overlap_only_when_explicitly_always_enabled(self):
+    def test_optional_storefront_discovery_overlaps_html_only_when_enabled(self):
         from services.precise_extraction import _html_and_parallel_api
+        from services.product_resolver import ProductIdentity
         from services.store_registry import find_target_store
-        started=Event(); caller=get_ident()
-        def api(*args): started.set(); return [{'api':True}]
-        def html(*args, **kwargs):
+        identity = ProductIdentity(sku='W11199342')
+        store = find_target_store('mg_parts')
+        control = SimpleNamespace(api_with_scraping=True, request_timeout_seconds=5)
+        started = Event()
+        caller = get_ident()
+        row = {'url': 'https://www.mgparts.com.br/products/filtro-w11199342'}
+
+        def api(*_):
+            started.set()
+            return [row]
+
+        def html(*_, **kwargs):
             self.assertEqual(get_ident(), caller)
-            self.assertTrue(started.wait(2), 'API must start before HTML completes')
-            return [{'html':True}]
-        with patch('services.precise_extraction.get_runtime_provider_settings', return_value={'enabled':True,'configured':True,'usage_mode':'always'}), \
-             patch('services.precise_extraction._direct_candidates', side_effect=api) as direct, \
-             patch('services.precise_extraction.discover_html_pages', side_effect=html):
-            result=_html_and_parallel_api(self.db, SimpleNamespace(sku='W11199342'), find_target_store('mercado_livre'), SimpleNamespace(request_timeout_seconds=5), None, True)
-            self.assertEqual(result, ([{'html':True}],[{'api':True}]))
-            direct.assert_called_once()
-        with patch('services.precise_extraction.get_runtime_provider_settings', return_value={'enabled':True,'configured':True,'usage_mode':'fallback'}), \
-             patch('services.precise_extraction._direct_candidates') as direct, \
-             patch('services.precise_extraction.discover_html_pages', return_value=[]):
-            self.assertEqual(_html_and_parallel_api(self.db, None, find_target_store('mercado_livre'), SimpleNamespace(request_timeout_seconds=5), None, True), ([],None))
-            direct.assert_not_called()
+            self.assertTrue(started.wait(2))
+            return []
+
+        with patch('services.mg_parts_public.discover', side_effect=api) as search, patch(
+                'services.precise_extraction.discover_html_pages', side_effect=html):
+            self.assertEqual(_html_and_parallel_api(self.db, identity, store, control, None, True), ([row], None))
+            control.api_with_scraping = False
+            self.assertEqual(_html_and_parallel_api(self.db, identity, store, control, None, True), ([], None))
+            search.assert_called_once()

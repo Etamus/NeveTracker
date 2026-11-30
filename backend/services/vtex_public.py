@@ -1,7 +1,10 @@
 """Read storefront catalog and delivery simulations, without creating carts."""
 import math
 import re
+from threading import Lock
+from time import monotonic
 from urllib.parse import urlencode, urlsplit, parse_qs
+from cachetools import TTLCache
 from curl_cffi.requests import Session
 from services.extraction_resources import pooled_curl_session, remaining_request_time, request_slot
 from services.product_resolver import ProductIdentity, resolve_candidate, _identifier_in_text
@@ -11,8 +14,44 @@ HOSTS = {'brastemp':'https://www.brastemp.com.br','consul':'https://www.consul.c
          'electrolux':'https://loja.electrolux.com.br','midea':'https://www.midea.com.br'}
 LABELS = {'brastemp':'Brastemp','consul':'Consul','electrolux':'Electrolux','midea':'Midea'}
 
+# Retain only identifiers from a complete family scan. Prices are always read live.
+_midea_coverage = TTLCache(maxsize=512, ttl=3600)
+_coverage_lock = Lock()
 
-def catalog(store, term, timeout=12, *, first_page_only=False):
+
+def _midea_offers(term, products):
+    return {offer['url'] for offer in catalog_offers('midea', term, products)}
+
+
+def _midea_targeted_catalog(term, timeout, expected):
+    """Resolve all Intelligent Search hits back to the usual commercial catalog."""
+    origin = HOSTS['midea']
+    with request_slot('midea'), pooled_curl_session(Session) as session:
+        deadline = monotonic() + min(timeout, remaining_request_time() or timeout, 2.5)
+
+        def read(path, params):
+            budget = deadline - monotonic()
+            if budget <= 0:
+                raise TimeoutError('Tempo do catálogo complementar esgotado.')
+            response = session.get(origin + path, params=params, timeout=budget)
+            response.raise_for_status()
+            return response.json()
+
+        search = read('/api/intelligent-search/v1/product-search/', {
+            'query': term, 'locale': 'pt-BR', 'count': 50, 'hideUnavailableItems': 'false',
+        })
+        ids = {str(row['productId']) for row in search['products']}
+        if not ids or len(ids) != search.get('recordsFiltered') or len(ids) > 50 or not all(i.isdigit() for i in ids):
+            return None
+        products = read('/api/catalog_system/pub/products/search', [
+            *(('fq', 'productId:' + i) for i in sorted(ids)), ('_from', 0), ('_to', 49),
+        ])
+        if {str(row['productId']) for row in products} == ids and expected <= _midea_offers(term, products):
+            return products
+    return None
+
+
+def catalog(store, term, timeout=12, *, first_page_only=False, supplemental_api=False):
     found=[];seen=set();start=0
     with request_slot(store), pooled_curl_session(Session) as session:
         while True:
@@ -28,7 +67,33 @@ def catalog(store, term, timeout=12, *, first_page_only=False):
             start+=50
     if not found and store=='midea' and not first_page_only:
         family='geladeira' if term.upper().startswith('MD-RT') else 'cervejeira' if term.upper().startswith('MDRX') else 'maquina' if term.upper().startswith(('MA5','MAV')) else None
-        if family:return catalog(store,family,timeout)
+        if family:
+            if supplemental_api:
+                with _coverage_lock:
+                    expected = frozenset(_midea_coverage.get(term, ()))
+                if expected:
+                    try:
+                        targeted = _midea_targeted_catalog(term, timeout, expected)
+                    except Exception:
+                        targeted = None
+                    if targeted is not None:
+                        # Remember newly published sellers without extending the
+                        # one-hour deadline for the next full scan.
+                        fresh = _midea_offers(term, targeted)
+                        with _coverage_lock:
+                            known = _midea_coverage.get(term)
+                            if known is not None:
+                                known.update(fresh)
+                        return targeted
+            products = catalog(store, family, timeout)
+            if supplemental_api and len(products) > 50:
+                coverage = _midea_offers(term, products)
+                with _coverage_lock:
+                    _midea_coverage[term] = coverage
+            elif supplemental_api:
+                with _coverage_lock:
+                    _midea_coverage.pop(term, None)
+            return products
     return found
 
 

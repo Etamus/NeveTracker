@@ -20,6 +20,30 @@ from services.store_registry import TARGET_STORES
 
 
 class PagedScrapingTests(unittest.TestCase):
+    def test_indexed_engines_overlap_and_failed_engine_does_not_erase_other_results(self):
+        from threading import Barrier
+        from services.scrape_pagination import discover_indexed_pages
+        gate = Barrier(2, timeout=3)
+        calls = []
+        def fetch(engine, store, url, timeout, diagnostics):
+            calls.append(engine)
+            gate.wait()
+            if engine == 'bing':
+                raise TimeoutError('timeout')
+            diagnostics['status'] = 'OK'
+            return [{'url':'https://www.dufrio.com.br/sensor','name':self.identity.sku}],None,True
+        with patch('services.scrape_pagination.fetch_indexed_page', side_effect=fetch), patch(
+                'services.scrape_pagination.browser_available', return_value=False):
+            start = datetime.utcnow()
+            collect = lambda: discover_indexed_pages(self.db, self.identity, {'key':'dufrio'}, 5, {'collection_after':start})
+            self.assertEqual(len(collect()), 1)
+            self.db.commit()
+            self.assertEqual(collect(), [])
+        cursors = {r.key:r for r in self.db.query(ScrapeCursor).filter_by(kind='indexed_search')}
+        self.assertCountEqual(calls, ['bing','duckduckgo'])
+        self.assertFalse(cursors['bing'].completed)
+        self.assertTrue(cursors['duckduckgo'].completed)
+
     @patch('crawlers.paged_discovery._fetch_html')
     def test_variant_sku_hidden_from_search_card_requires_pdp_verification(self, fetch_html):
         url = search_url('mg_parts', 'W11647660')

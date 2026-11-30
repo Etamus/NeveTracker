@@ -16,6 +16,18 @@ from unittest.mock import patch
 
 
 class ManufacturerLogisticsTests(unittest.TestCase):
+    def test_magalu_page_fast_parser_and_compatibility_parser_preserve_payload(self):
+        from services.magalu_public_shipping import _published_page
+        payload = {'data': {'product': {'title': 'Peça de reposição', 'offers': [{'id':'a'}, {'id':'b'}]}},
+                   'structure': {'config': {'salesChannelId': '3'}}}
+        html = '<div>Preço</div><script type="application/json" id="__NEXT_DATA__">' + json.dumps(
+            {'props': {'pageProps':payload}}, ensure_ascii=False) + '</script>'
+        self.assertEqual(_published_page(html), payload)
+        with patch('services.magalu_public_shipping.etree.HTML',side_effect=ValueError('invalid declaration')):
+            self.assertEqual(_published_page(html), payload)
+        with self.assertRaises(ValueError):
+            _published_page('<title>Página indisponível</title>')
+
     def test_quick_path_preserves_requested_appliance_codes(self):
         from services.scraper_service import _primary_sku, _normalize_result
         for sku in 'CIX06AXONA CIX06AX BWF18AB BRO88AK CRD37MB CRM44MB BRM46MK BWJ14AB LEE18 IM8S MD-RT411FGF01 IF44 IF44S LEE15'.split():

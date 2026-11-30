@@ -208,13 +208,23 @@ class ExtractionAccelerationTests(unittest.TestCase):
             with lock:started.add(sku)
             if sku=='W10531315':
                 refilled.wait(2);slow_done.set()
+            if sku=='W10531316':
+                time.sleep(.08)
             if sku=='W10531317' and not slow_done.is_set():refilled.set()
             return {'status':'updated'}
         queue.configure_extraction_processor(processor)
-        with patch.object(queue,'DEFER_MARKETPLACES',False):
+        with patch.object(queue,'DEFER_MARKETPLACES',False), patch.object(queue,'PRECISE_SKU_SLICE_SECONDS',.04):
             job=queue.enqueue_extraction_job(['W10531315','W10531316','W10531317'],mode='precise',stores=['dufrio'])
             queue._process_job_batch(job['id'])
         self.assertTrue(refilled.is_set())
+
+    def test_refilling_a_slow_slice_does_not_extend_it_indefinitely(self):
+        with patch.object(queue.time, 'monotonic', return_value=10):
+            window = queue._BatchRefillWindow()
+        with patch.object(queue.time, 'monotonic', return_value=window.deadline + 1):
+            self.assertTrue(window.allows({'slow'}))
+            self.assertTrue(window.allows({'slow', 'later'}))
+            self.assertFalse(window.allows({'later'}))
 
     def test_precise_acceleration_overlaps_phases_and_preserves_every_offer(self):
         skus = ['W10531315', 'W10531316', 'W10531317']

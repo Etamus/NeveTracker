@@ -10,6 +10,7 @@ import OrbitingSpheres from "../OrbitingSpheres";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import {
+  createLucideIcon,
   BarChart3,
   Camera,
   CalendarClock,
@@ -49,11 +50,13 @@ import SlidingTabs, { type AnalyticsView } from "../SlidingTabs";
 import { StyledSelect } from "../StyledSelect";
 import SkuMetadataEditor from "../SkuMetadataEditor";
 import SkuPickerDialog from "../SkuPickerDialog";
+import ScheduleTimeSelect from "../ScheduleTimeSelect";
 import BrowserAccountConnection from "../BrowserAccountConnection";
 import PostalCodesDialog from "../PostalCodesDialog";
 import ExtractionStoreSelect from "../ExtractionStoreSelect";
 import PaginationFooter from "../PaginationFooter";
 import { LOCAL_DATA_CHANGED } from "../../src/localData";
+import { useAutosavedSettings } from "../useAutosavedSettings";
 import ExtractionProgressToast from "../ExtractionProgressToast";
 import ExtractionElapsedTime from "../ExtractionElapsedTime";
 import SpreadsheetInput from "../SpreadsheetInput";
@@ -107,11 +110,16 @@ const readMigratedStorageValue = (key: string, previousKeys: string[]) => {
   return null;
 };
 
+// SVG Repo, Table 532219 (CC0). Lucide supplies the shared sidebar stroke and size.
+const DatabaseTableIcon = createLucideIcon("DatabaseTable", [
+  ["path", { d: "M12 10V20M3 15H21M3 10H21M6.2 20H17.8C18.9201 20 19.4802 20 19.908 19.782C20.2843 19.5903 20.5903 19.2843 20.782 18.908C21 18.4802 21 17.9201 21 16.8V7.2C21 6.0799 21 5.51984 20.782 5.09202C20.5903 4.71569 20.2843 4.40973 19.908 4.21799C19.4802 4 18.9201 4 17.8 4H6.2C5.0799 4 4.51984 4 4.09202 4.21799C3.71569 4.40973 3.40973 4.71569 3.21799 5.09202C3 5.51984 3 6.07989 3 7.2V16.8C3 17.9201 3 18.4802 3.21799 18.908C3.40973 19.2843 3.71569 19.5903 4.09202 19.782C4.51984 20 5.07989 20 6.2 20Z", key: "table" }],
+]);
+
 const navigation = [
   { tab: 0, label: "Ofertas", icon: PackageSearch },
   { tab: 1, label: "Catálogo", icon: Grid2X2 },
   { tab: 2, label: "Analytics", icon: BarChart3 },
-  { tab: 3, label: "Database", icon: FileSpreadsheet },
+  { tab: 3, label: "Database", icon: DatabaseTableIcon },
 ];
 
 const analyticsViews = [
@@ -397,19 +405,16 @@ export const HeroSection = () => {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [extractionTab, setExtractionTab] = useState<ExtractionTab>("extract");
   const [metadataFooter, setMetadataFooter] = useState<HTMLDivElement | null>(null);
-  const [scheduleSettings, setScheduleSettings] = useState<ScheduledExtractionSettings>(getInitialScheduleSettings);
-  const [scheduleSaving, setScheduleSaving] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
+  const schedule = useAutosavedSettings(getInitialScheduleSettings, setScheduleError);
+  const scheduleSettings = schedule.value;
   const [interfacePreferences, setInterfacePreferences] = useState<InterfacePreferences>(getInterfacePreferences);
   const [activeIntegrationProvider, setActiveIntegrationProvider] = useState<"mercado_livre" | "shopee">("mercado_livre");
   const [skuInput, setSkuInput] = useState("");
-  const [extractionMode, setExtractionMode] = useState<ExtractionMode>("quick");
-  const [crawlerControl, setCrawlerControl] = useState<CrawlerControlSettings>(defaultCrawlerControl);
-  const [crawlerControlLoading, setCrawlerControlLoading] = useState(false);
-  const [crawlerControlSaving, setCrawlerControlSaving] = useState(false);
   const [skuStatusItems, setSkuStatusItems] = useState<SkuStatusItem[]>([]);
   const skuStatusRequest = useRef<AbortController | null>(null);
   const [latestExtractionAt, setLatestExtractionAt] = useState<string | null>(null);
+  const [lastStartedJob, setLastStartedJob] = useState<Pick<ExtractionJob, "started_at" | "mode" | "total_skus"> | null>(null);
   const [databaseItems,setDatabaseItems]=useState<SkuStatusItem[]>([]);
   const [databasePage,setDatabasePage]=useState(1);
   const [databaseTotal,setDatabaseTotal]=useState(0);
@@ -425,6 +430,8 @@ export const HeroSection = () => {
   const [executionCluster, setExecutionCluster] = useState("");
   const [executionClusters, setExecutionClusters] = useState<string[]>([]);
   const [followExecutionSaved, setFollowExecutionSaved] = useState(false);
+  const lastScheduledFilters = useRef("");
+  const [scheduleFilterError, setScheduleFilterError] = useState("");
   const [exportTo,setExportTo]=useState("");
   const [searchPostals,setSearchPostals]=useState<string[]>([]);
   const [postalDialogOpen,setPostalDialogOpen]=useState(false);
@@ -436,8 +443,11 @@ export const HeroSection = () => {
   const [extractionPostals, setExtractionPostals] = useState("");
   const [exportingComplete, setExportingComplete] = useState(false);
   const [activeExtractionJob, setActiveExtractionJob] = useState<ExtractionJob | null>(null);
+  const latestExecution = activeExtractionJob?.started_at &&
+    (!lastStartedJob?.started_at || parseApiDateTime(activeExtractionJob.started_at) >= parseApiDateTime(lastStartedJob.started_at))
+    ? activeExtractionJob : lastStartedJob;
   const extractionHasActiveJob=Boolean(activeExtractionJob&&isExtractionJobActive(activeExtractionJob));
-  const extractionDialogMessage = activeExtractionJob?.message?.replace(/;\s*CEP\s*\d{5}-?\d{3}\s*$/i, "");
+
   const [accessActionBusy, setAccessActionBusy] = useState<string | null>(null);
   const [accessFeedback, setAccessFeedback] = useState<{ jobId: string; store: string; message: string } | null>(null);
   const accessActionMessage = accessFeedback?.jobId === activeExtractionJob?.id &&
@@ -451,6 +461,8 @@ export const HeroSection = () => {
   const [extractionConnectionLost, setExtractionConnectionLost] = useState(false);
   const [cancelRequest, setCancelRequest] = useState<{ jobId: string; pending: boolean; error?: string } | null>(null);
   const [extractionError, setExtractionError] = useState("");
+  const control = useAutosavedSettings(defaultCrawlerControl, setExtractionError);
+  const crawlerControl = control.value;
   const [refreshingSku, setRefreshingSku] = useState<string | null>(null);
   const [refreshingAllSkus, setRefreshingAllSkus] = useState(false);
   const [selectedSearchSkus, setSelectedSearchSkus] = useState<string[]>([]);
@@ -701,54 +713,26 @@ export const HeroSection = () => {
     return()=>controller.abort();
   },[extractionsOpen,extractionTab,databasePage,databaseQuery,databaseRevision]);
 
-  const loadCrawlerControl = async () => {
-    setCrawlerControlLoading(true);
-    try {
-      const controlResponse = await fetch(`${getApiBaseUrl()}/products/crawler-control`, {
-        headers: authorizedHeaders(),
-      });
-      if (!controlResponse.ok) throw new Error("Falha ao carregar o motor de coleta.");
-      const { last_extraction_at, ...control } = await controlResponse.json() as CrawlerControlSettings & { last_extraction_at?: string | null };
-      const settings = { ...defaultCrawlerControl, ...control };
-      setLatestExtractionAt(last_extraction_at ?? null);
-      setCrawlerControl(settings);
-      setExtractionMode(settings.default_mode);
-    } catch (error) {
-      setExtractionError(error instanceof Error ? error.message : "Falha ao carregar o motor de coleta.");
-    } finally {
-      setCrawlerControlLoading(false);
-    }
-  };
+  const loadCrawlerControl = () => control.load(async () => {
+    const response = await fetch(`${getApiBaseUrl()}/products/crawler-control`, { headers: authorizedHeaders() });
+    if (!response.ok) throw new Error("Falha ao carregar as definições de coleta.");
+    const { last_extraction_at, latest_execution, ...settings } = await response.json();
+    setLatestExtractionAt(last_extraction_at ?? null);
+    setLastStartedJob(latest_execution ?? null);
+    return { ...defaultCrawlerControl, ...settings };
+  });
 
-
-
-  const saveCrawlerControl = async (settings = crawlerControl) => {
-    if (crawlerControlSaving) return;
-    setCrawlerControlSaving(true);
-    setExtractionError("");
-    try {
+  const setCrawlerControl = (update: (settings: CrawlerControlSettings) => CrawlerControlSettings) => {
+    const headers = authorizedHeaders({ "Content-Type": "application/json" });
+    control.change(update, async settings => {
       const response = await fetch(`${getApiBaseUrl()}/products/crawler-control`, {
-        method: "PUT",
-        headers: authorizedHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(settings),
+        method: "PUT", headers, body: JSON.stringify(settings),
       });
-      const data = await response.json().catch(() => null) as CrawlerControlSettings | { detail?: string } | null;
-      if (!response.ok || !data || !("default_mode" in data)) {
-        throw new Error(apiErrorMessage(data, "Não foi possível salvar o controle de coleta."));
-      }
-      if (typeof data.hardware_acceleration !== "boolean" && settings.hardware_acceleration) {
-        throw new Error("O backend em execução é de uma versão anterior à aceleração. Reinicie o backend e salve novamente.");
-      }
-      if (typeof data.hardware_acceleration === "boolean" && data.hardware_acceleration !== settings.hardware_acceleration) {
-        throw new Error("O servidor não confirmou a alteração da aceleração. Tente salvar novamente.");
-      }
-      setCrawlerControl({ ...defaultCrawlerControl, ...data });
-      setExtractionMode(data.default_mode);
-    } catch (error) {
-      setExtractionError(error instanceof Error ? error.message : "Não foi possível salvar o controle de coleta.");
-    } finally {
-      setCrawlerControlSaving(false);
-    }
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.default_mode) throw new Error(apiErrorMessage(data, "Não foi possível aplicar as definições."));
+      if (settings.hardware_acceleration && !data.hardware_acceleration) throw new Error("O servidor não confirmou a aceleração.");
+      return { ...defaultCrawlerControl, ...data };
+    });
   };
 
   const openSettings = () => {
@@ -777,32 +761,38 @@ export const HeroSection = () => {
     void fetch(`${getApiBaseUrl()}/products/extraction-clusters`, { headers: authorizedHeaders() })
       .then(response => response.ok ? response.json() : null)
       .then(data => { if (data) setExecutionClusters(data.items); }).catch(() => undefined);
-    void fetch(`${getApiBaseUrl()}/products/schedule`, { headers: authorizedHeaders() })
-      .then((response) => response.ok ? response.json() : null)
-      .then((data) => {
-        if (!data) return;
-        const filters = data.execution_filters;
-        setFollowExecutionSaved(Boolean(filters));
-        if (filters) {
-          setSkuInput(filters.skus.join("\n"));
-          setExtractionPostals(filters.postal_codes.join("\n"));
-          setExtractionStores(filters.stores);
-          setExtractionSellers(filters.sellers);
-          setExecutionCluster(filters.cluster || "");
-        }
-        setScheduleSettings((currentSettings) => ({
-          ...currentSettings,
-          enabled: Boolean(data.enabled),
-          onlyStale: Boolean(data.only_stale),
-          followExecution: Boolean(filters),
-          time: typeof data.start_time === "string" ? data.start_time : currentSettings.time,
-          endTime: typeof data.end_time === "string" ? data.end_time : currentSettings.endTime,
-          days: Array.isArray(data.days) && data.days.length ? data.days : currentSettings.days,
-          repeatEveryHours: Math.min(12, Math.max(0, Math.trunc(Number(data.repeat_every_hours) || 0))),
-          lastRunKey: typeof data.last_run_key === "string" ? data.last_run_key : undefined,
-        }));
-      })
-      .catch(() => undefined);
+    setScheduleError("");
+    void schedule.load(async () => {
+      const response = await fetch(`${getApiBaseUrl()}/products/schedule`, { headers: authorizedHeaders() });
+      if (!response.ok) throw new Error("Não foi possível carregar o agendamento.");
+      const data = await response.json();
+      const currentSettings = defaultScheduleSettings;
+      const filters = data.execution_filters;
+      lastScheduledFilters.current = filters ? JSON.stringify({
+        skus: filters.skus, postal_codes: filters.postal_codes, stores: filters.stores,
+        sellers: filters.sellers, cluster: filters.cluster || null,
+      }) : "";
+      setScheduleFilterError("");
+      setFollowExecutionSaved(Boolean(filters));
+      if (filters) {
+        setSkuInput(filters.skus.join("\n"));
+        setExtractionPostals(filters.postal_codes.join("\n"));
+        setExtractionStores(filters.stores);
+        setExtractionSellers(filters.sellers);
+        setExecutionCluster(filters.cluster || "");
+      }
+      return {
+        ...currentSettings,
+        enabled: Boolean(data.enabled),
+        onlyStale: Boolean(data.only_stale),
+        followExecution: Boolean(filters),
+        time: typeof data.start_time === "string" ? data.start_time : currentSettings.time,
+        endTime: typeof data.end_time === "string" ? data.end_time : currentSettings.endTime,
+        days: Array.isArray(data.days) && data.days.length ? data.days : currentSettings.days,
+        repeatEveryHours: Math.min(12, Math.max(0, Math.trunc(Number(data.repeat_every_hours) || 0))),
+        lastRunKey: typeof data.last_run_key === "string" ? data.last_run_key : undefined,
+      };
+    });
   };
 
   const loadAdminUsers = async (preferredUserId?: number) => {
@@ -1105,46 +1095,54 @@ export const HeroSection = () => {
   }), [skuInput, extractionPostals, extractionStores, extractionSellers, executionCluster]);
 
   useEffect(() => {
-    if (!followExecutionSaved || !currentUser?.id || executionFilters.postal_codes.some(cep => !/^\d{5}-?\d{3}$/.test(cep))) return;
+    if (!followExecutionSaved || !currentUser?.id) return;
+    const body = JSON.stringify(executionFilters);
+    if (body === lastScheduledFilters.current) { setScheduleFilterError(""); return; }
+    if (executionFilters.postal_codes.some(cep => !/^\d{5}-?\d{3}$/.test(cep))) {
+      setScheduleFilterError("Os filtros do agendamento só serão atualizados quando todos os CEPs tiverem oito dígitos.");
+      return;
+    }
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
+      // An aborted request may already have committed on the server.
+      lastScheduledFilters.current = "";
       void fetch(`${getApiBaseUrl()}/products/schedule/execution`, {
         method: "PUT", signal: controller.signal, headers: authorizedHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify(executionFilters),
-      }).then(response => { if (!response.ok) throw new Error(); })
-        .catch(() => { if (!controller.signal.aborted) setScheduleError("Não foi possível sincronizar os filtros da execução."); });
+        body,
+      }).then(async response => {
+        if (!response.ok) throw new Error();
+        const { saved } = await response.json();
+        if (controller.signal.aborted) return;
+        if (saved) lastScheduledFilters.current = body;
+        setScheduleFilterError(saved ? "" : "Os filtros não foram aplicados ao agendamento. Confira se a opção está ativa e se você é o responsável pelo agendamento.");
+      }).catch(() => { if (!controller.signal.aborted) setScheduleFilterError("Não foi possível sincronizar os filtros da execução."); });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [executionFilters, currentUser?.id, followExecutionSaved]);
 
-  const saveSchedule = async () => {
-    if (scheduleSaving) return;
-    setScheduleSaving(true);
-    setScheduleError("");
-    try {
+  const setScheduleSettings = (update: (previous: ScheduledExtractionSettings) => ScheduledExtractionSettings) => {
+    const headers = authorizedHeaders({ "Content-Type": "application/json" });
+    schedule.change(update, async settings => {
       const response = await fetch(`${getApiBaseUrl()}/products/schedule`, {
-        method: "PUT",
-        headers: authorizedHeaders({ "Content-Type": "application/json" }),
+        method: "PUT", headers,
         body: JSON.stringify({
-          enabled: scheduleSettings.enabled,
-          start_time: scheduleSettings.time,
-          end_time: scheduleSettings.endTime,
-          days: scheduleSettings.days,
-          repeat_every_hours: scheduleSettings.repeatEveryHours,
-          only_stale: scheduleSettings.onlyStale,
-          execution_filters: scheduleSettings.followExecution ? executionFilters : null,
+          enabled: settings.enabled,
+          start_time: settings.time,
+          end_time: settings.endTime,
+          days: settings.days,
+          repeat_every_hours: settings.repeatEveryHours,
+          only_stale: settings.onlyStale,
+          execution_filters: settings.followExecution ? executionFilters : null,
           force_refresh: true,
           postal_code: "01001000",
         }),
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      setFollowExecutionSaved(Boolean(scheduleSettings.followExecution));
-    } catch (error) {
-      console.error("Erro ao salvar programação:", error);
-      setScheduleError("Não foi possível salvar o agendamento. Tente novamente.");
-    } finally {
-      setScheduleSaving(false);
-    }
+      if (!response.ok) throw new Error(apiErrorMessage(await response.json().catch(() => null), "Não foi possível aplicar o agendamento."));
+      lastScheduledFilters.current = settings.followExecution ? JSON.stringify(executionFilters) : "";
+      setScheduleFilterError("");
+      setFollowExecutionSaved(Boolean(settings.followExecution));
+      return settings;
+    });
   };
 
   const runExtractions = async (event: FormEvent<HTMLFormElement>) => {
@@ -1180,7 +1178,7 @@ export const HeroSection = () => {
           refresh_if_stale: false,
           postal_code: "01001000",
           scope: "all",
-          mode: extractionMode,
+          mode: (await control.saved()).default_mode,
         }),
       });
       const data = await response.json().catch(() => null) as ExtractionJob | { detail?: string } | null;
@@ -1213,7 +1211,7 @@ export const HeroSection = () => {
           force_refresh: true,
           postal_code: "01001000",
           scope: "all",
-          mode: extractionMode,
+          mode: (await control.saved()).default_mode,
         }),
       });
       const data = await response.json().catch(() => null) as ExtractionJob | { detail?: string } | null;
@@ -1271,7 +1269,7 @@ export const HeroSection = () => {
           refresh_if_stale: false,
           postal_code: "01001000",
           scope: "all",
-          mode: extractionMode,
+          mode: (await control.saved()).default_mode,
         }),
       });
       const data = await response.json().catch(() => null) as ExtractionJob | { detail?: string } | null;
@@ -1445,10 +1443,12 @@ export const HeroSection = () => {
     const jobId = activeExtractionJob.id;
     let disposed = false;
     let timer: number | undefined;
+    let nextResultCount = 0;
 
     const pollJob = async () => {
       try {
-        const response = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${jobId}?include_metrics=false`, {
+        const countResults = Date.now() >= nextResultCount;
+        const response = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${jobId}?include_metrics=${countResults}`, {
           headers: authorizedHeaders(),
         });
         if (response.status === 401 || response.status === 403) {
@@ -1458,6 +1458,7 @@ export const HeroSection = () => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         let job = await response.json() as ExtractionJob;
         if (disposed || finishedJobId.current === job.id) return;
+        if (countResults) nextResultCount = Date.now() + 30_000;
         setExtractionConnectionLost(false);
         setExtractionError("");
 
@@ -1480,7 +1481,8 @@ export const HeroSection = () => {
           finishExtraction(job);
           return;
         }
-        setActiveExtractionJob(job);
+        setActiveExtractionJob(previous => job.observed_skus === undefined && previous?.id === job.id
+          ? { ...job, observed_skus: previous.observed_skus } : job);
         setExtractionRunning(true);
         setExtractionProgress(job.mode === "precise"
           ? `${job.visited_skus} visitados`
@@ -1496,7 +1498,7 @@ export const HeroSection = () => {
           setExtractionError("Sem conexao com o backend. Aguardando reconexao para consultar a fila.");
         }
       }
-      if (!disposed) timer = window.setTimeout(pollJob, 1400);
+      if (!disposed) timer = window.setTimeout(pollJob, document.hidden ? 12_000 : 3_000);
     };
 
     timer = window.setTimeout(pollJob, 500);
@@ -1643,7 +1645,7 @@ export const HeroSection = () => {
       isAuthenticated={signedIn}
       onRefresh={refresh}
       analyticsMap={signedIn ? (stores) => <Suspense fallback={viewLoading}><FreightMap query={productName} selectedSkus={selectedSearchSkus} sources={stores} canRefresh={canUseExtractions} headers={authorizedHeaders} /></Suspense> : undefined}
-      analyticsReport={(mode, stores, brands, controls) => <Suspense fallback={viewLoading}><AnalysisReports mode={mode} query={productName} selectedSkus={selectedSearchSkus} sources={stores} brands={brands} {...controls} /></Suspense>}
+      analyticsReport={(mode, stores, brands, controls) => <Suspense fallback={viewLoading}><AnalysisReports mode={mode} query={mode === "comparison" ? databaseSearch.text : productName} selectedSkus={mode === "comparison" ? databaseSearch.skus : selectedSearchSkus} sources={stores} brands={brands} {...controls} /></Suspense>}
     />;
   }, [activeTab, analyticsMode, selectedAnalyticsRow, productName, selectedSearchSkus, canUseExtractions, handleSearch, searchError, loading, products, comparisonRows, lastQuery, databaseSearch, searchCleared, signedIn, searchPostals]);
 
@@ -1808,60 +1810,63 @@ export const HeroSection = () => {
       <section className="app-main">
         <header className="app-header">
           <div className="header-search-group">
-          <form onSubmit={submitSearch} className="header-search">
-            <input
-              type="search"
-              value={productName}
-              onChange={(event) => {
-                setSelectedSearchSkus([]);
-                setProductName(event.target.value);
-              }}
-              placeholder="Buscar produto ou modelo"
-              aria-label="Buscar produtos"
-            />
-            {selectedSearchSkus.length > 0 && (
+            <form onSubmit={submitSearch} className="header-search">
+              <input
+                type="search"
+                value={productName}
+                onChange={(event) => {
+                  setSelectedSearchSkus([]);
+                  setProductName(event.target.value);
+                }}
+                placeholder="Buscar produto ou modelo"
+                aria-label="Buscar produtos"
+              />
+              {selectedSearchSkus.length > 0 && (
+                <button
+                  type="button"
+                  className="icon-only-button header-search-clear"
+                  onClick={() => {
+                    setSelectedSearchSkus([]);
+                    setProductName("");
+                  }}
+                  aria-label="Limpar SKUs selecionados"
+                  data-tooltip="Limpar SKUs"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </form>
+            <div className="header-search-tools">
               <button
                 type="button"
-                className="icon-only-button header-search-clear"
-                onClick={() => {
-                  setSelectedSearchSkus([]);
-                  setProductName("");
-                }}
-                aria-label="Limpar SKUs selecionados"
-                data-tooltip="Limpar SKUs"
+                className="icon-button"
+                onClick={() => openSkuSelector("search")}
+                aria-label="Selecionar SKUs do banco local"
+                data-tooltip="Selecionar SKUs"
               >
-                <X size={14} />
+                <SkuSelectionIcon count={selectedSearchSkus.length} />
               </button>
-            )}
-          </form>
-
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => openSkuSelector("search")}
-              aria-label="Selecionar SKUs do banco local"
-              data-tooltip="Selecionar SKUs"
-            >
-              <SkuSelectionIcon count={selectedSearchSkus.length} />
-            </button>
-          {currentUser && <button type="button" className="icon-button" aria-label="Definir CEPs da pesquisa" data-tooltip="Definir CEPs" onClick={()=>setPostalDialogOpen(true)}><MapPin size={18}/>{searchPostals.length>0&&<span className="filter-count">{searchPostals.length}</span>}</button>}
+            {currentUser && <button type="button" className="icon-button" aria-label="Definir CEPs da pesquisa" data-tooltip="Definir CEPs" onClick={()=>setPostalDialogOpen(true)}><MapPin size={18}/>{searchPostals.length>0&&<span className="filter-count">{searchPostals.length}</span>}</button>}
+            </div>
           </div>
-          <div className="header-actions" aria-hidden="true" />
+          {canUseExtractions && activeExtractionJob && isExtractionJobActive(activeExtractionJob) && (
+            <div className="header-extraction-status">
+              <ExtractionProgressToast
+                key={activeExtractionJob.id} job={activeExtractionJob} title={extractionJobTitle(activeExtractionJob)}
+                startedAt={parseApiDateTime(activeExtractionJob.started_at || activeExtractionJob.created_at).getTime()}
+                currentUserId={currentUser?.id} canCancel={canCancelActiveExtraction} cancelPending={!!currentCancelRequest?.pending}
+                cancelError={currentCancelRequest?.error} connectionLost={extractionConnectionLost} accessBusy={accessActionBusy}
+                accessMessage={accessActionMessage} onCancel={() => void cancelActiveExtraction()}
+                onResolveAccess={(store, action) => void resolveExtractionAccess(store, action)}
+              />
+            </div>
+          )}
         </header>
 
         <main className="app-content app-content--fixed">
           {workspace}
         </main>
       </section>
-
-      {canUseExtractions && activeExtractionJob && isExtractionJobActive(activeExtractionJob) && <ExtractionProgressToast
-        key={activeExtractionJob.id} job={activeExtractionJob} title={extractionJobTitle(activeExtractionJob)}
-        startedAt={parseApiDateTime(activeExtractionJob.started_at || activeExtractionJob.created_at).getTime()}
-        currentUserId={currentUser?.id} canCancel={canCancelActiveExtraction} cancelPending={!!currentCancelRequest?.pending}
-        cancelError={currentCancelRequest?.error} connectionLost={extractionConnectionLost} accessBusy={accessActionBusy}
-        accessMessage={accessActionMessage} onCancel={() => void cancelActiveExtraction()}
-        onResolveAccess={(store, action) => void resolveExtractionAccess(store, action)}
-      />}
 
       {loginOpen && (
         <DialogBackdrop aria-label="Acesso" onDismiss={closeLogin}>
@@ -1955,18 +1960,20 @@ export const HeroSection = () => {
 
             <div className="admin-user-pane">
               <div className="admin-directory-toolbar">
-                <div className="admin-user-search">
+                <div className="result-search">
                   <Search size={15} />
-                  <input
+                  <div className="admin-search-input">
+                    <input
                     type="search"
                     value={adminSearch}
                     onChange={(event) => {
                       setAdminSearch(event.target.value);
                       setAdminPage(1);
                     }}
-                    placeholder="Buscar usuário..."
                     aria-label="Buscar usuário"
-                  />
+                    />
+                    {!adminSearch && <span aria-hidden="true">Buscar</span>}
+                  </div>
                   {adminSearch && (
                     <button className="icon-only-button"
                       type="button"
@@ -2106,7 +2113,7 @@ export const HeroSection = () => {
                         : adminAvatarName.slice(0, 2)}
                       <button
                         type="button"
-                        className="icon-only-button admin-avatar-edit-button admin-avatar-edit-button--compact"
+                        className="admin-avatar-edit-button admin-avatar-edit-button--compact"
                         disabled={adminTargetLocked}
                         onClick={() => {
                           if (adminAvatarValue) {
@@ -2462,7 +2469,9 @@ export const HeroSection = () => {
               </nav>
               <div className="modal-content-panel">
                 <div className="modal-content-scroll integration-modal-body">
-                  <BrowserAccountConnection key={activeIntegrationProvider} store={activeIntegrationProvider} />
+                  {(["mercado_livre", "shopee"] as const).map(store =>
+                    <BrowserAccountConnection key={store} store={store} active={store === activeIntegrationProvider} />
+                  )}
                 </div>
               </div>
             </div>
@@ -2484,16 +2493,6 @@ export const HeroSection = () => {
               <div>
                 <h2>Extrações</h2>
               </div>
-
-              {activeExtractionJob&&isExtractionJobActive(activeExtractionJob)&&<button
-                type="button" className="extraction-dialog-progress" aria-label="Ver andamento da extração"
-                data-tooltip={extractionDialogMessage || "Ver andamento da extração"}
-                onClick={()=>{setExtractionsOpen(false);}}
-              >
-                <OrbitingSpheres size={17} paused={activeExtractionJob.status === "paused"}/>
-                <span><strong>{extractionJobTitle(activeExtractionJob)}{activeExtractionJob.active_skus?.length ? ` · ${activeExtractionJob.active_skus.length} SKUs em execução` : ""}</strong><small>{extractionDialogMessage || activeExtractionJob.current_sku || "Preparando coleta"}</small></span>
-                <ChevronRight size={16}/>
-              </button>}
 
               <button type="button" className="icon-only-button icon-button" onClick={() => {
 
@@ -2584,6 +2583,7 @@ export const HeroSection = () => {
                   </div>
                 </form>
 
+                {followExecutionSaved && scheduleFilterError && <p role="alert" className="auth-error">{scheduleFilterError}</p>}
                 {extractionError && <p className="auth-error">{extractionError}</p>}
 
 
@@ -2592,36 +2592,15 @@ export const HeroSection = () => {
               <SkuMetadataEditor items={skuStatusItems} headers={authorizedHeaders} onSaved={() => loadSkuStatus()} footerContainer={metadataFooter} />
             ) : extractionTab === "schedule" ? (
               <div className="extraction-panel" role="tabpanel">
-                <div className="schedule-card">
+                <fieldset className="schedule-card" disabled={!schedule.ready}>
                   <div className="schedule-grid">
-                    <label className="schedule-field">
-                      <span>Horário inicial</span>
-                      <input
-                        type="time"
-                        value={scheduleSettings.time}
-                        onChange={(event) =>
-                          setScheduleSettings((currentSettings) => ({
-                            ...currentSettings,
-                            time: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-
-                    <label className="schedule-field">
-                      <span>Horário final</span>
-                      <input
-                        type="time"
-                        value={scheduleSettings.endTime}
-                        disabled={scheduleSettings.repeatEveryHours === 0}
-                        onChange={(event) =>
-                          setScheduleSettings((currentSettings) => ({
-                            ...currentSettings,
-                            endTime: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
+                    <ScheduleTimeSelect label="Horário inicial" value={scheduleSettings.time}
+                      onChange={time => setScheduleSettings(current => ({
+                        ...current, time, endTime: time > current.endTime ? time : current.endTime,
+                      }))} />
+                    <ScheduleTimeSelect label="Horário final" value={scheduleSettings.endTime} minimum={scheduleSettings.time}
+                      disabled={!scheduleSettings.repeatEveryHours}
+                      onChange={endTime => setScheduleSettings(current => ({ ...current, endTime }))} />
 
                     <label className="schedule-field schedule-field--frequency">
                       <span>Frequência</span>
@@ -2710,8 +2689,9 @@ export const HeroSection = () => {
                     </span>
                   </label>
                   </div>
-                </div>
+                </fieldset>
                 {scheduleError && <p role="alert" className="auth-error">{scheduleError}</p>}
+                {followExecutionSaved && scheduleFilterError && <p role="alert" className="auth-error">{scheduleFilterError}</p>}
               </div>
             ) : extractionTab === "database" ? (
               <div className="extraction-panel" role="tabpanel">
@@ -2827,13 +2807,13 @@ export const HeroSection = () => {
               </div>
             ) : (
               <div className="extraction-panel" role="tabpanel">
-                <div className="crawler-control">
-                  <div className="crawler-stat crawler-stat--date">
-                    <span>Última execução</span>
-                    <strong data-tooltip={latestExtractionAt ? formatDateTime(latestExtractionAt) : "Sem execução"}>
-                      {formatCompactDateTime(latestExtractionAt)}
-                    </strong>
-                  </div>
+                <fieldset className="crawler-control" disabled={!control.ready}>
+                  <dl className="crawler-execution-summary">
+                    <div><dt>Última execução</dt><dd>{control.ready ? formatCompactDateTime(latestExecution?.started_at) : "…"}</dd></div>
+                    <div><dt>Modo da execução</dt><dd>{latestExecution ? (latestExecution.mode === "precise" ? "Precisa" : "Rápida") : "—"}</dd></div>
+                    <div><dt>SKUs na execução</dt><dd>{latestExecution?.total_skus ?? "—"}</dd></div>
+                    <div><dt>Último registro de preço</dt><dd>{latestExtractionAt ? formatCompactDateTime(latestExtractionAt) : (control.ready ? "Sem registro" : "…")}</dd></div>
+                  </dl>
 
                   <div className="crawler-control-grid">
                     <label className="settings-field">
@@ -2891,7 +2871,7 @@ export const HeroSection = () => {
                       ["hardware_acceleration", "Acelerar extração precisa"],
                     ].map(([field, label]) => (
                       <label key={field} className="crawler-toggle-row"
-                        data-tooltip={field === "hardware_acceleration" ? "Libera Mercado Livre e Shopee à medida que cada SKU termina nas demais lojas e adapta o paralelismo ao hardware. Mantém os limites por loja." : undefined}>
+                        data-tooltip={field === "hardware_acceleration" ? "Libera Mercado Livre e Shopee à medida que cada SKU termina nas demais lojas e adapta o paralelismo ao hardware. Mantém os limites por loja." : "Complementa preço e estoque na MG Parts e agiliza consultas repetidas ao catálogo da Midea."}>
                         <span>{label}</span>
                         <span className="schedule-toggle">
                           <input
@@ -2910,14 +2890,14 @@ export const HeroSection = () => {
                     ))}
                   </div>}
 
-                </div>
+                </fieldset>
                 {extractionError && <p className="auth-error">{extractionError}</p>}
               </div>
             )}
             </div>
 
             {extractionTab === "metadata" && canManageAdvancedExtraction && <div ref={setMetadataFooter} className="modal-action-footer extraction-action-footer sku-metadata-footer" />}
-            {extractionTab !== "database" && extractionTab !== "metadata" && (
+            {(extractionTab === "extract" || extractionTab === "control") && (
               <div className="modal-action-footer extraction-action-footer">
                 {extractionTab === "extract" && (
                   <>
@@ -2932,25 +2912,7 @@ export const HeroSection = () => {
                     {extractionRunning ? `Na fila ${extractionProgress}` : "Extrair"}
                   </button></>
                 )}
-                {extractionTab === "schedule" && (
-                  <button type="button" className="button-primary async-button" onClick={() => void saveSchedule()} disabled={scheduleSaving}>
-                    <span className={scheduleSaving ? "async-button__content async-button__content--hidden" : "async-button__content"}>
-                      Salvar
-                    </span>
-                    {scheduleSaving && <span className="async-button__loader" aria-hidden="true"><OrbitingSpheres size={16} className="animate-spin" /></span>}
-                  </button>
-                )}
-                {extractionTab === "control" && (
-                  <>
-                  <button type="button" className="button-secondary" onClick={() => void saveCrawlerControl(defaultCrawlerControl)} disabled={crawlerControlSaving || crawlerControlLoading}>Redefinir</button>
-                  <button type="button" className="button-primary async-button" onClick={() => void saveCrawlerControl()} disabled={crawlerControlSaving || crawlerControlLoading}>
-                    <span className={crawlerControlSaving ? "async-button__content async-button__content--hidden" : "async-button__content"}>
-                      Salvar
-                    </span>
-                    {crawlerControlSaving && <span className="async-button__loader"><OrbitingSpheres size={16} className="animate-spin" /></span>}
-                  </button>
-                  </>
-                )}
+                {extractionTab === "control" && <button type="button" className="button-secondary" onClick={() => setCrawlerControl(() => defaultCrawlerControl)} disabled={!control.ready}>Redefinir</button>}
               </div>
             )}
             </div>

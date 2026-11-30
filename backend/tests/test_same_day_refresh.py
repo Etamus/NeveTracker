@@ -35,7 +35,8 @@ class SameDayRefreshTests(unittest.TestCase):
                 'commertialOffer':{'Price':1000,'IsAvailable':True,'AvailableQuantity':2}}]}]}]
         self.item=catalog_offers('brastemp','BRM46MB',self.products)[0]
         self.db.add(ProductSource(sku='BRM46MB',store='brastemp',seller='Brastemp',
-            url=canonical_source_url(self.item['url']),validation_status='ok',active=True))
+            url=canonical_source_url(self.item['url']),validation_status='ok',active=True,
+            last_collected_at=self.now - timedelta(days=1)))
         for cep in self.ceps:
             value={**self.item,'destination_zip':cep,'shipping_cost':25,'delivery_max_days':3}
             self.db.add(LeadTimeQuote(quote_key=quote_key('BRM46MB',value,cep),sku='BRM46MB',
@@ -218,13 +219,93 @@ class SameDayRefreshTests(unittest.TestCase):
             self.assertIn('brastemp', unchanged)
         self.assertEqual(self.db.query(OfferObservation).count(), 2)
 
-    def test_first_refresh_of_a_new_day_uses_normal_extraction_without_price_probe(self):
-        self.seed_scheduled_price(timestamp=datetime(2026, 11, 13, 2, 59))
-        for mode in ('quick', 'precise'):
-            result = scheduled_price_check(self.db, 'BRM46MB', ['brastemp'], self.ceps[0], mode,
-                                           now=datetime(2026, 11, 13, 3))
-            self.assertEqual(result, ({}, {}, {}))
+    def test_overnight_native_refresh_requotes_delivery_and_preserves_yesterday_and_retry(self):
+        yesterday = self.seed_scheduled_price(timestamp=datetime(2026, 11, 13, 2, 58))
+        now = datetime(2026, 11, 13, 3, 1)
+        params = dict(now=now, job_created_at=yesterday - timedelta(minutes=1))
+        def quote(item, cep, timeout):
+            return {**item, 'destination_zip': cep, '_price_verified': True, 'shipping_cost': 19,
+                    'delivery_max_days': 7, 'logistics_captured_at': now.isoformat()}
+        with patch('services.vtex_public.quote_offer', side_effect=quote) as checkout:
+            for _ in range(2):
+                checked, _, _ = scheduled_price_check(self.db, 'BRM46MB', ['brastemp'], self.ceps[0], 'precise', **params)
+                self.assertEqual(checked['brastemp'][0]['delivery_max_days'], 7)
+        checkout.assert_called_once()
+        rows = self.db.query(PriceHistory).order_by(PriceHistory.id).all()
+        self.assertEqual([(r.timestamp,r.shipping_cost,r.delivery_max_days) for r in rows], [(yesterday,0,4),(now,19,7)])
+        self.assertEqual(self.db.query(OfferObservation).count(), 2)
+        self.assertTrue(self.db.query(OfferObservation).order_by(OfferObservation.id.desc()).first().changed)
+
+    def test_overnight_unconfirmed_or_wrong_cep_shipping_does_not_renew_old_quote(self):
+        yesterday = self.seed_scheduled_price(timestamp=self.now - timedelta(days=1))
+        with patch('services.vtex_public.quote_offer', side_effect=[TimeoutError(), {
+                'destination_zip':'90010170', '_price_verified':True, 'shipping_cost':10,'delivery_max_days':2}]):
+            for mode in ('quick','precise','precise'):
+                checked, _, _ = scheduled_price_check(self.db, 'BRM46MB', ['brastemp'], self.ceps[0], mode, now=self.now)
+                self.assertEqual(checked,{})
+        self.assertEqual(self.db.query(PriceHistory).one().timestamp,yesterday)
+
+    def test_overnight_old_or_unfinished_discovery_still_requires_full_collection(self):
+        yesterday = self.seed_scheduled_price(timestamp=self.now - timedelta(days=1))
+        source = self.db.query(ProductSource).one()
+        source.last_collected_at = self.now - timedelta(days=9)
+        self.db.commit()
+        check = lambda: scheduled_price_check(self.db,'BRM46MB',['brastemp'],self.ceps[0],'precise',now=self.now)
+        self.assertEqual(check(),({},{},{}))
+        source.last_collected_at = yesterday
+        self.db.add(ScrapeCursor(store='brastemp',sku='BRM46MB',kind='search',key='BRM46MB',
+                                 next_url=self.item['url'],completed=False,last_status='BLOCKED'))
+        self.db.commit()
+        self.assertEqual(check(),({},{},{}))
         self.catalog.assert_not_called()
+        self.assertEqual(self.db.query(OfferObservation).count(),1)
+
+    def test_quick_verifies_yesterdays_price_only_listing_and_creates_a_new_day(self):
+        self.seed_scheduled_price(timestamp=self.now - timedelta(days=1))
+        prior = self.db.query(PriceHistory).one()
+        prior.shipping_cost = prior.delivery_min_days = prior.delivery_max_days = prior.logistics_captured_at = None
+        self.db.commit()
+        checked, _, _ = scheduled_price_check(self.db,'BRM46MB',['brastemp'],self.ceps[0],'quick',now=self.now)
+        self.assertEqual(len(checked['brastemp']),1)
+        self.assertEqual(self.db.query(PriceHistory).count(),2)
+        self.assertIsNone(checked['brastemp'][0]['shipping_cost'])
+
+    def test_incremental_multiple_ceps_go_through_destination_collector(self):
+        from routes.products import process_extraction_queue_item
+        self.seed_scheduled_price(timestamp=self.now - timedelta(days=1))
+        real_check = scheduled_price_check
+        def quote(item, cep, timeout=None):
+            index = self.ceps.index(cep)
+            return {**item, '_price_verified':True, 'price':1000 + index * 75,
+                    'cash_price':1000 + index * 75, 'shipping_cost':10 + index, 'delivery_max_days':2 + index,
+                    'destination_zip':cep, 'logistics_captured_at':self.now.isoformat()}
+        with patch('routes.products.SessionLocal', sessionmaker(bind=self.engine)), \
+             patch('services.delivery_destinations.resolve_cep',return_value={'uf':'SP'}), \
+             patch('services.same_day_refresh.scheduled_price_check',side_effect=lambda *a,**k:real_check(*a,**k,now=self.now)), \
+             patch('routes.products._search_sku_summary') as heavy, \
+             patch('services.vtex_public.quote_offer',side_effect=quote) as quotes:
+            result=process_extraction_queue_item('BRM46MB',dict(kind='scheduled',mode='precise',force_refresh=True,
+                refresh_if_stale=True,stores=['brastemp'],postal_codes=self.ceps,job_created_at=self.now-timedelta(minutes=1)))
+        heavy.assert_not_called()
+        self.assertCountEqual([call.args[1] for call in quotes.call_args_list],self.ceps)
+        self.assertCountEqual([(i['destination_zip'],i['current_price'],i['shipping_cost']) for i in result['_offers']],
+                              [(self.ceps[0],1000,10),(self.ceps[1],1075,11)])
+        self.db.expire_all()
+        self.assertEqual({q.postal_code:q.delivery_max_days for q in self.db.query(LeadTimeQuote)},dict(zip(self.ceps,[2,3])))
+
+    def test_concurrent_new_price_cannot_be_superseded_by_unmodified_price_check(self):
+        from services.scraper_service import _save_result
+        self.seed_scheduled_price(cep='01002-020')
+        def publish(*args, **kwargs):
+            with sessionmaker(bind=self.engine)() as other:
+                _save_result({**self.item,'price':1100,'destination_zip':self.ceps[0]},other,
+                             observed_at=self.now-timedelta(seconds=1))
+                other.commit()
+            return self.products
+        self.catalog.side_effect=publish
+        self.assertEqual(scheduled_price_check(self.db,'BRM46MB',['brastemp'],self.ceps[0],'precise',now=self.now),({},{},{}))
+        self.assertEqual(self.db.query(PriceHistory).order_by(PriceHistory.timestamp.desc()).first().price,1100)
+        self.assertEqual(self.db.query(OfferObservation).filter_by(origin='scheduled_price_check').count(),0)
 
     def test_schedule_honors_new_prices_and_reuses_the_probe_as_input_to_quick_extraction(self):
         from routes.products import process_extraction_queue_item
@@ -305,6 +386,8 @@ class SameDayRefreshTests(unittest.TestCase):
                 ([], None, True, 'OK', {'dufrio': []}),
                 ([], 'https://www.dufrio.com.br/?page=2', True, 'OK', {}),
                 ([], None, False, 'BLOCKED', {}),
+                ([{'name': 'BRM46MB', '_requires_pdp_verification': True}], None, True, 'OK', {}),
+                ([{'name': 'BRM46MB', '_seller_unknown': True}], None, True, 'OK', {}),
                 ([{'url': 'https://www.dufrio.com.br/geladeira', 'name': 'Geladeira BRM46MB', 'price': 1200}], None, True, 'OK', {}),
             ):
                 actual, _, _ = scheduled_price_check(self.db, 'BRM46MB', ['dufrio'], self.ceps[0], 'precise', now=self.now)

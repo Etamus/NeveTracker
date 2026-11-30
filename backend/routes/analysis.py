@@ -40,6 +40,18 @@ def options(db: Session = Depends(get_db)):
             'brands': [row[0] for row in db.query(OfferObservation.brand).distinct().order_by(OfferObservation.brand) if row[0]]}
 
 
+@analysis_router.get('/comparison/sources')
+def available_comparison_sources(skus: str = '', source: Annotated[list[str] | None, Query()] = None,
+                                 brand: Annotated[list[str] | None, Query()] = None, start: date | None = None,
+                                 end: date | None = None, search: Annotated[str, Query(max_length=250)] = '',
+                                 db: Session = Depends(get_db), sku: Annotated[list[str] | None, Query()] = None):
+    from services.price_observations import comparison_sources
+    try:
+        return comparison_sources(db, [value.strip().upper() for value in sku] if sku else split_skus(skus), source, brand, start, end, search)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
 @analysis_router.get('/history')
 def history(start: date | None = None, end: date | None = None, skus: str = '',
             source: list[str] | None = Query(None), brand: list[str] | None = Query(None), carry: bool = True,
@@ -72,9 +84,9 @@ def history(start: date | None = None, end: date | None = None, skus: str = '',
 def comparison(dimension: str = 'source', left: str = '', right: str = '', skus: str = '',
                source: list[str] | None = Query(None), brand: list[str] | None = Query(None), export: bool = False,
                db: Session = Depends(get_db), start: date | None = None, end: date | None = None,
-               search: Annotated[str, Query(max_length=250)] = ''):
+               search: Annotated[str, Query(max_length=250)] = '', sku: Annotated[list[str] | None, Query()] = None):
     try:
-        result = compare_groups(db, dimension, left, right, split_skus(skus), source, brand, start=start, end=end, search=search)
+        result = compare_groups(db, dimension, left, right, [value.strip().upper() for value in sku] if sku else split_skus(skus), source, brand, start=start, end=end, search=search)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return excel(comparison_workbook(result), 'comparacao-lojas-marcas.xlsx') if export else result

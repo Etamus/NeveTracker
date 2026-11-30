@@ -15,7 +15,6 @@ from scrapers.specialty_stores import (
     scrape_mg_parts,
     scrape_refrigeracao_mota,
 )
-from services.mercado_livre_api import search_mercado_livre
 
 
 # One direct extractor per storefront keeps the normal path predictable. Offers
@@ -31,7 +30,7 @@ TARGET_STORES = (
         "aliases": ("mercadolivre", "mercado livre", "mercadolivre.com.br"),
         "scope": "retail",
         "cadence": "3x_daily",
-        "direct_scrapers": (search_mercado_livre, scrape_mercadoLivre),
+        "direct_scrapers": (scrape_mercadoLivre,),
     },
     {
         "key": "shopee",
@@ -179,9 +178,18 @@ def excluded_store_url(url):
     return any(host == domain or host.endswith('.' + domain) for domain in EXCLUDED_STORE_DOMAINS)
 
 
-def excluded_store_rows(source, url):
+def excluded_store_source(source):
+    from sqlalchemy import func
+    return func.lower(func.trim(func.coalesce(source, ''), ' .')).in_(EXCLUDED_STORE_LABELS)
+
+
+def excluded_store_link(url):
     from sqlalchemy import func, or_
     normalized = func.lower(func.coalesce(url, ''))
-    return or_(func.lower(func.trim(func.coalesce(source, ''), ' .')).in_(EXCLUDED_STORE_LABELS),
-               *(normalized.like(pattern) for domain in EXCLUDED_STORE_DOMAINS
+    return or_(*(normalized.like(pattern) for domain in EXCLUDED_STORE_DOMAINS
                  for pattern in (f'%://{domain}/%', f'%://%.{domain}/%')))
+
+
+def excluded_store_rows(source, url):
+    from sqlalchemy import or_
+    return or_(excluded_store_source(source), excluded_store_link(url))

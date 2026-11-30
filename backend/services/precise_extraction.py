@@ -9,7 +9,8 @@ import re
 from services.seller_selection import seller_matches
 from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import tuple_
+from sqlalchemy import text, tuple_
+from sqlalchemy.exc import OperationalError
 from threading import BoundedSemaphore, Condition, RLock
 from cachetools import TTLCache, cached
 from urllib.parse import urlparse
@@ -23,12 +24,10 @@ from models.product import KnownSku, PriceHistory, Product, ProductSource, Scrap
 from services.bing_shopping import search_bing_shopping
 from scrapers.comparison import scrape_comparison_offers
 from services.crawler_control import get_control
-from services.integration_settings import (
-    get_runtime_provider_settings,
-)
+from services import mg_parts_public
 from services.product_resolver import BUNDLE_MISMATCH, appliance_variant, identity_from_models, resolve_candidate
 from services.scrape_pagination import (
-    browser_retry_due, coverage_by_store, discover_html_pages, discover_indexed_pages, enqueue_seller_offer_page,
+    browser_retry_due, coverage_rows, summarize_store_coverage, discover_html_pages, discover_indexed_pages, enqueue_seller_offer_page,
 )
 from services.product_sources import (
     active_sources,
@@ -167,42 +166,30 @@ def _bootstrap_existing_sources(db, identity, products, selected_stores=None):
     return created
 
 
-def _direct_candidates(store, identity, timeout, catalog_products=None, catalog_snapshots=None):
+def _direct_candidates(store, identity, timeout, catalog_products=None, catalog_snapshots=None, supplemental_api=False):
     if store['key'] in {'electrolux','midea','consul','brastemp'}:
         from services.vtex_public import catalog, catalog_offers
         try:
             if catalog_products is None or isinstance(catalog_products, Exception):
-                catalog_products = catalog(store['key'], identity.sku, timeout)
+                catalog_products = catalog(store['key'], identity.sku, timeout, **({'supplemental_api': True} if supplemental_api else {}))
             if catalog_snapshots is not None:
                 catalog_snapshots[store['key']] = catalog_products
             return catalog_offers(store['key'], identity.sku, catalog_products)
         except Exception as exc:print(f"[CATALOG][{store['key']}] {exc}")
-    if store["key"] in {"amazon", "magalu"}:
+    if store["key"] in {"amazon", "magalu", "mercado_livre"}:
         return []
 
     candidates = []
-    scrapers = tuple(
-        scraper for scraper in store.get("direct_scrapers", ())
-        if not (store["key"] == "mercado_livre" and scraper.__name__ == "scrape_mercadoLivre")
-    )
-    mercado_livre_mode = "always"
-    if store["key"] == "mercado_livre":
-        settings = get_runtime_provider_settings("mercado_livre")
-        if not settings["enabled"] or not settings["configured"]:
-            return []
-        mercado_livre_mode = settings["usage_mode"]
-        if mercado_livre_mode == "fallback":
-            scrapers = tuple(sorted(
-                scrapers,
-                key=lambda scraper: scraper.__name__ == "search_mercado_livre",
-            ))
-    for scraper in scrapers:
-        if (
-            scraper.__name__ == "search_mercado_livre"
-            and mercado_livre_mode == "fallback"
-            and candidates
-        ):
-            continue
+    if store['key'] == 'dufrio':
+        from services.manufacturer_pages import sitemap_candidates
+        try:
+            for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]:
+                candidates.extend({**item, 'seller': store['label']} for item in sitemap_candidates('dufrio', term, timeout))
+        except Exception as exc:
+            print(f"[DISCOVERY][DUFRIO] Sitemap indisponível: {exc}")
+        if candidates:
+            return candidates
+    for scraper in store.get("direct_scrapers", ()):
         for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]:
             try:
                 result = scraper(term) or []
@@ -278,28 +265,28 @@ def _external_candidates(identity, store_key, store_keys=None):
 
 
 def _html_and_parallel_api(db, identity, store, control, progress, include_other_sources, catalog_products=None, catalog_snapshots=None):
-    """Overlap native catalog or always-on API work with public HTML discovery.
-
-    Only the calling thread accesses the SQLAlchemy session. Fallback-only
-    providers retain their conditional use and do not consume extra quota.
-    """
-    settings = get_runtime_provider_settings('mercado_livre') if store['key'] == 'mercado_livre' else {}
+    """Keep database-backed HTML discovery on its owning thread."""
     from services.vtex_public import HOSTS
     native_catalog = store['key'] in HOSTS
-    always_api = (getattr(control, 'api_with_scraping', True) and settings.get('enabled')
-                  and settings.get('configured') and settings.get('usage_mode') == 'always')
-    parallel = include_other_sources and (native_catalog or always_api)
     def html():
         try:
             return discover_html_pages(db, identity, store, control.request_timeout_seconds, progress=progress)
         except Exception as exc:
             print(f"[DISCOVERY][{store['key'].upper()}] HTML_ERROR: {exc}")
             return []
-    if not parallel:
+    if include_other_sources and store['key'] == 'mg_parts' and getattr(control, 'api_with_scraping', True):
+        future = mg_parts_public.optional_lookup(mg_parts_public.discover, identity)
+        candidates = html()
+        extras = mg_parts_public.ready_results({'search': future}).get('search') or []
+        known = {mg_parts_public.product_handle(item['url']) for item in candidates if item.get('url')
+                 and resolve_candidate(identity, item).accepted}
+        return candidates + [item for item in extras if mg_parts_public.product_handle(item['url']) not in known], None
+    if not include_other_sources or not native_catalog:
         return html(), None
     with ThreadPoolExecutor(max_workers=1) as executor:
         future = submit_in_context(executor,
             _direct_candidates, store, identity, control.request_timeout_seconds,
+            **({'supplemental_api': True} if store['key'] == 'midea' and getattr(control, 'api_with_scraping', True) else {}),
             **({'catalog_products': catalog_products} if catalog_products is not None else {}),
             **({'catalog_snapshots': catalog_snapshots} if native_catalog and catalog_snapshots is not None else {}),
         )
@@ -388,14 +375,9 @@ def _discover_store(
         save_candidates(indexed_candidates, "indexed_search")
         db.commit()
     check_cancelled()
-    skip_fallback_api = (
-        store["key"] == "mercado_livre"
-        and (not getattr(control, 'api_with_scraping', True) or (
-            get_runtime_provider_settings("mercado_livre")["usage_mode"] == "fallback"
-            and (html_candidates or (known_source_ids and not retry_failed))))
-    )
+    public_marketplace = store["key"] == "mercado_livre"
     direct_candidates = parallel_direct if parallel_direct is not None else (
-        [] if skip_fallback_api or not include_other_sources
+        [] if public_marketplace or not include_other_sources
         else _direct_candidates(store, identity, control.request_timeout_seconds,
                                 **({'catalog_products':catalog_products} if catalog_products is not None else {}))
     )
@@ -403,7 +385,8 @@ def _discover_store(
     db.commit()
     if (
         include_other_sources and not saved and not direct_candidates
-        and not skip_fallback_api and store.get("direct_scrapers")
+        and (not public_marketplace or not known_source_ids or retry_failed)
+        and store.get("direct_scrapers")
     ):
         from services.scraper_service import _run_store_scrapers
 
@@ -424,6 +407,55 @@ def _discover_store(
     if not saved:
         print(f"[DISCOVERY][{store['key'].upper()}] NOT_FOUND para {identity.sku}")
     return saved
+
+
+def _marketplace_product_results(grouped, identity, postal_code, control):
+    if not (grouped.get("shopee") or grouped.get("mercado_livre")):
+        return {}
+    from services.extraction_resources import effective_workers
+    from services.marketplace_intervention import suspension, enabled
+    from services.marketplace_session import browser_endpoint, metadata_file
+    from services.shopee_public import collect_account_product
+
+    def collect(source, collector):
+        check_cancelled()
+        access = suspension(source.store)
+        if access:
+            return {"status": "ACCESS_REQUIRED", "reason": access["reason"]}
+        try:
+            return collector(source, identity, postal_code, control.request_timeout_seconds)
+        except Exception as exc:
+            return {"status": "PARSER_ERROR", "reason": str(exc)}
+
+    # Keep each account's limit. Only column snapshots cross threads.
+    groups = {}
+    for store in ("shopee", "mercado_livre"):
+        if grouped.get(store):
+            groups[store] = [SimpleNamespace(**{col.key: getattr(source, col.key, None)
+                for col in ProductSource.__table__.columns}) for source in grouped[store]]
+    shopee = groups.get("shopee", [])
+    ml = groups.get("mercado_livre", [])
+    def collect_shopee():
+        account = enabled("shopee") and (browser_endpoint("shopee") or metadata_file("shopee").exists())
+        collector = collect_account_product if account else collect_product_source
+        return {source.id: collect(source, collector) for source in shopee}
+
+    def collect_ml():
+        with ThreadPoolExecutor(max_workers=max(1, min(len(ml), control.concurrent_requests_per_domain))) as pool:
+            jobs = {submit_in_context(pool, collect, source, collect_product_source): source.id for source in ml}
+            return {jobs[job]: job.result() for job in as_completed(jobs)}
+
+    if not ml:
+        return collect_shopee()
+    if not shopee:
+        return collect_ml()
+    if effective_workers("quote_workers") < 2:
+        return {**collect_shopee(), **collect_ml()}
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        shopee_work = submit_in_context(pool, collect_shopee)
+        results = collect_ml()
+        results.update(shopee_work.result())
+    return results
 
 
 def _collect_sources(db, identity, sources, postal_code, control, progress=None, catalog_snapshots=None):
@@ -465,7 +497,8 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
         products = snapshots.get(store_key)
         if store_key not in snapshots:
             try:
-                products = catalog(store_key, identity.sku, control.request_timeout_seconds)
+                products = catalog(store_key, identity.sku, control.request_timeout_seconds,
+                                   **({'supplemental_api': True} if store_key == 'midea' and getattr(control, 'api_with_scraping', True) else {}))
             except Exception as exc:
                 products = exc
         snapshots[store_key] = products
@@ -498,6 +531,13 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
             collect_one, [*native_sources, *magalu_sources], key=lambda source: source.store,
         )}
 
+    product_jobs = {}
+    if getattr(control, 'api_with_scraping', True):
+        for source in grouped.get('mg_parts', []):
+            handle = mg_parts_public.product_handle(source.url)
+            if handle and handle not in product_jobs:
+                product_jobs[handle] = mg_parts_public.optional_lookup(mg_parts_public.read_product, handle)
+
     if http_sources and (native_sources or magalu_sources):
         # Scrapy and native storefront requests share the same global budget.
         # Network workers return plain data. The calling thread owns ORM writes.
@@ -509,6 +549,17 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
         http_results = collect_native()
     else:
         http_results = collect_http()
+    api_products = mg_parts_public.ready_results(product_jobs)
+    api_offers = {}
+    for source in grouped.get('mg_parts', []):
+        if not api_products or (source.seller or 'MG Parts').strip().casefold() != 'mg parts':
+            continue
+        product = api_products.get(mg_parts_public.product_handle(source.url))
+        offer = mg_parts_public.verified_offer(product, source.url, identity)
+        if offer and seller_matches(getattr(control, 'sellers', {}), offer['items'][0], 'mg_parts'):
+            api_offers[source.id] = offer
+            if not postal_code or not offer_available(offer['items'][0]):
+                http_results[source.id] = mg_parts_public.supplement(http_results.get(source.id), offer)
     from services.vtex_public import HOSTS, published_catalog_listing
     native_results = {
         item['url']: item for source in native_sources for item in (http_results.get(source.id) or {}).get('items', [])
@@ -516,45 +567,12 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
     }
     seen_catalog_offers = set()
     browser_checked=set()
+    marketplace_results = _marketplace_product_results(grouped, identity, postal_code, control)
     for store_key, store_sources in grouped.items():
         check_cancelled()
         catalog_aliases = set()
         selected = store_sources
-        if store_key in {"mercado_livre", "shopee"}:
-            workers = min(control.concurrent_requests_per_domain, len(selected))
-            if store_key == 'shopee':
-                workers = 1
-            collector = collect_product_source
-            if store_key == 'mercado_livre' and not getattr(control, 'api_with_scraping', True):
-                from crawlers.mercado_livre_public import collect_public_product
-                collector = collect_public_product
-            elif store_key == 'shopee':
-                from services.marketplace_session import browser_endpoint, metadata_file
-                from services.marketplace_intervention import enabled
-                if enabled('shopee') and (browser_endpoint('shopee') or metadata_file('shopee').exists()):
-                    from services.shopee_public import collect_account_product
-                    collector = collect_account_product
-            def guarded_collect(source):
-                access=pending(store_key)
-                if access:return {'status':'ACCESS_REQUIRED','reason':access['reason']}
-                return collector(source,identity,postal_code,control.request_timeout_seconds)
-            with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
-                futures = {
-                    submit_in_context(executor,
-                        guarded_collect,
-                        source,
-                    ): source
-                    for source in selected
-                }
-                results = {}
-                for future in as_completed(futures):
-                    source = futures[future]
-                    try:
-                        results[source.id] = future.result()
-                    except Exception as exc:
-                        results[source.id] = {"status": "PARSER_ERROR", "reason": str(exc)}
-        else:
-            results = http_results
+        results = marketplace_results if store_key in {"mercado_livre", "shopee"} else http_results
 
         browser_sources = [source for source in selected if (
             not pending(store_key)
@@ -606,6 +624,8 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
             result = results.get(source.id) or {
                 "status": "PARSER_ERROR", "reason": "Coletor nao retornou esta fonte",
             }
+            if source.id in api_offers:
+                result = mg_parts_public.supplement(result, api_offers[source.id])
             status = result.get("status") or "PARSER_ERROR"
             if store_key in {'mercado_livre','shopee'} and status in {'BLOCKED','LOGIN_REQUIRED','ACCESS_REQUIRED'} and source.id in browser_checked:
                 from services.marketplace_intervention import require_access
@@ -812,10 +832,49 @@ def _discovery_attempted_since(cursors, started_at):
     }
 
 
+def _persist_observations(db, items, save):
+    from services.extraction_resources import ExtractionCancelled, interruptible_sleep
+    sqlite = db.get_bind().dialect.name == 'sqlite'
+    for attempt in range(3):
+        changed = fresh = reused = 0
+        try:
+            check_cancelled()
+            if sqlite:
+                # A WAL snapshot inside a SAVEPOINT cannot always upgrade to a writer.
+                # Reserve the writer before reading prices, once all network I/O is done.
+                db.execute(text('BEGIN IMMEDIATE'))
+            for item in items:
+                check_cancelled()
+                try:
+                    with db.begin_nested():
+                        count = save(item, db)
+                except OperationalError:
+                    raise
+                except Exception as exc:
+                    print(f"[COLLECTION][PERSISTENCE] PARSER_ERROR: {exc}")
+                    continue
+                changed += count
+                if item.get('is_cached'):
+                    reused += 1
+                else:
+                    fresh += 1
+            db.commit()
+            return changed, fresh, reused
+        except ExtractionCancelled:
+            db.commit()  # Preserve observations already written before cancellation.
+            raise
+        except OperationalError as exc:
+            db.rollback()
+            code = getattr(exc.orig, 'sqlite_errorcode', 0) or 0
+            if not sqlite or code & 255 not in (5, 6) or attempt == 2:
+                raise
+            interruptible_sleep(0.1 * (attempt + 1))
+
+
 def run_precise_extraction(
     sku, db, postal_code=None, scope="all", rediscover=False,
     collection_after=None, resume=False, progress=None, api_with_scraping=None, stores=None,
-    catalog_snapshots=None, sellers=None,
+    catalog_snapshots=None, sellers=None, compact_partial=False,
 ):
     from services.scraper_service import _cached_sku_observations, _save_result, build_summary_from_cached_results
     from routes.products import _serialize_results
@@ -887,7 +946,7 @@ def run_precise_extraction(
     current_terms = tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]
     db.query(ScrapeCursor).filter(
         ScrapeCursor.sku == sku, ScrapeCursor.store.in_(selected_keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS),
-        ScrapeCursor.kind == "search", ScrapeCursor.key.notin_(current_terms),
+        ScrapeCursor.kind == "search", ScrapeCursor.key.notin_(current_terms), ScrapeCursor.completed.is_not(True),
     ).update({ScrapeCursor.completed: True}, synchronize_session=False)
     db.commit()
 
@@ -1029,7 +1088,9 @@ def run_precise_extraction(
     processed_count = 0
     fresh_count = 0
     reused_count = 0
-    identity,_=_identity(db,sku)
+    if collected:
+        identity, _ = _identity(db, sku)
+    valid_items = []
     for item in collected:
         check_cancelled()
         if not seller_matches(sellers,item):
@@ -1039,26 +1100,13 @@ def run_precise_extraction(
             continue
         item['sku']=identity.sku
         item["destination_zip"] = item.pop("shipping_zip_code", None) or item.get("destination_zip")
-        try:
-            with db.begin_nested():
-                processed_count += _save_result(item, db)
-                if item.get("is_cached"):
-                    reused_count += 1
-                else:
-                    fresh_count += 1
-        except Exception as exc:
-            print(f"[COLLECTION][PERSISTENCE] PARSER_ERROR: {exc}")
+        valid_items.append(item)
     db.commit()
+    if valid_items:
+        processed_count, fresh_count, reused_count = _persist_observations(db, valid_items, _save_result)
     if progress:
         progress(f"{sku}: consolidando {fresh_count} ofertas verificadas")
-    scoped_rows = _cached_sku_observations(db, sku, preferred_zip=postal_code, store_keys=selected_keys)
-    cached = _serialize_results(list(scoped_rows), db, fresh_after=collection_after or execution_started)
-    if sellers:
-        cached = [item for item in cached if seller_matches(sellers, item)]
-    if postal_code:
-        from services.quick_extraction import scope_cached_results
-        cached = scope_cached_results(cached, postal_code)
-    summary = build_summary_from_cached_results(cached, sku)
+    summary = {}
     summary["processed_count"] = processed_count
     summary["fresh_count"] = fresh_count
     summary["reused_listing_count"] = reused_count
@@ -1066,25 +1114,20 @@ def run_precise_extraction(
     # Access can be released while other stores are running. Stores skipped at
     # the start still need a resume pass even if their global wait is now clear.
     summary['waiting_marketplaces']=sorted((requested_keys-selected_keys)|set(waiting_stores(requested_keys)))
-    summary["coverage_by_store"] = coverage_by_store(db, sku, selected_stores, **({'sellers':sellers} if sellers else {}))
+    final_cursors, active_after = coverage_rows(db, sku, selected_stores, sellers)
+    summary["coverage_by_store"] = summarize_store_coverage(selected_stores, final_cursors, active_after)
     summary["failed_sources"] = sum(row["failed_sources"] for row in summary["coverage_by_store"])
     summary['limited_sources'] = sum(row.get('limited_sources', 0) for row in summary['coverage_by_store'])
     summary["failed_sources_without_price"] = sum(
         row["failed_sources_without_price"] for row in summary["coverage_by_store"]
     )
-    active_after = active_sources(db, sku, selected_keys) if selected_keys else []
-    active_after = [source for source in active_after if seller_matches(sellers,source,source.store,allow_unknown=True)]
     summary["source_count"] = len(active_after)
     if collection_after:
         pending_sources = sum(
             _source_due(source, collection_after, datetime.utcnow())
             for source in active_after if not pending(source.store)
         )
-        pending_pages = db.query(ScrapeCursor).filter(
-            ScrapeCursor.sku == sku,
-            ScrapeCursor.store.in_(selected_keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS),
-            ScrapeCursor.completed.is_(False),
-        ).count()
+        pending_pages = sum(cursor.completed is False for cursor in final_cursors)
         summary["pending_sources"] = pending_sources
         pending_stores=sum(not pending(store['key']) for store in stores_to_discover if store not in discovery_stores)
         summary["pending_stores"] = pending_stores
@@ -1094,16 +1137,27 @@ def run_precise_extraction(
         summary["pending_browser"] = pending_browser
         summary["pending_unattempted_pages"] = pending_unattempted
         actionable_pages = sum(
-            not pending(cursor.store) and not cursor.completed and (
+            not cursor.completed and not pending(cursor.store) and (
                 cursor.last_attempted_at is None or cursor.last_status in {"OK", "OK_BROWSER"}
                 or browser_retry_due(cursor)
             )
-            for cursor in db.query(ScrapeCursor).filter(
-                ScrapeCursor.sku == sku, ScrapeCursor.store.in_(selected_keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS),
-            ).all()
+            for cursor in final_cursors
         )
         summary["pending_actionable_pages"] = actionable_pages
         summary["more_work"] = bool(
             pending_sources or pending_stores or actionable_pages
         )
+    if compact_partial and summary.get("more_work"):
+        # Offer/price observations were committed above. The queue only needs
+        # the checkpoint until this phase can produce its full, scoped report.
+        summary["checkpoint_only"] = True
+        return summary
+    scoped_rows = _cached_sku_observations(db, sku, preferred_zip=postal_code, store_keys=selected_keys)
+    cached = _serialize_results(list(scoped_rows), db, fresh_after=collection_after or execution_started)
+    if sellers:
+        cached = [item for item in cached if seller_matches(sellers, item)]
+    if postal_code:
+        from services.quick_extraction import scope_cached_results
+        cached = scope_cached_results(cached, postal_code)
+    summary = {**build_summary_from_cached_results(cached, sku), **summary}
     return summary

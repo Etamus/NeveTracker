@@ -4,15 +4,28 @@ from threading import Condition, RLock
 from cachetools import TTLCache, cached
 from bs4 import BeautifulSoup
 from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
-from services.product_resolver import resolve_candidate, normalize_identifier
+from xml.etree import ElementTree
+from services.product_resolver import appliance_variant, resolve_candidate, normalize_identifier
 
 MANUFACTURER_STORES = {'electrolux', 'midea', 'consul', 'brastemp'}
 _sitemap_cache = TTLCache(maxsize=8, ttl=3600)
 _sitemap_condition = Condition(RLock())
+_searchable_paths = {}
 
 
 @cached(_sitemap_cache, condition=_sitemap_condition)
 def manufacturer_sitemap(store, timeout=12):
+    if store == 'dufrio':
+        from services.http_client import create_resilient_session
+        with create_resilient_session() as session, session.get(
+                'https://www.dufrio.com.br/xml/produtos.xml', timeout=timeout) as response:
+            response.raise_for_status()
+            root = ElementTree.fromstring(response.content)
+        if root.tag.split('}')[-1] != 'urlset':
+            raise ValueError('Sitemap de produtos da Dufrio inválido')
+        urls = (node.text or '' for node in root.findall('{*}url/{*}loc'))
+        return tuple(sorted({url for url in urls if urlsplit(url).netloc == 'www.dufrio.com.br'
+                             and urlsplit(url).path.endswith('.html')}))
     from curl_cffi.requests import Session
     host = ('loja.' if store == 'electrolux' else 'www.') + store + '.com.br'
     root = 'https://' + host + '/sitemap.xml'
@@ -44,9 +57,26 @@ def manufacturer_sitemap(store, timeout=12):
 def sitemap_candidates(store, term, timeout=12):
     from services.product_resolver import ProductIdentity
     identity = ProductIdentity(sku=term, model=term)
+    urls = manufacturer_sitemap(store, timeout)
+    with _sitemap_condition:
+        cached_paths = _searchable_paths.get(store)
+        if cached_paths is None or cached_paths[0] is not urls:
+            rows = []
+            for url in urls:
+                path = urlsplit(url).path
+                name = path.strip('/').removesuffix('/p').removesuffix('.html').replace('-', ' ')
+                rows.append((url, name, normalize_identifier(path)))
+            _searchable_paths[store] = (urls, rows)
+        else:
+            rows = cached_paths[1]
+    variant = appliance_variant(term)
+    needle = normalize_identifier(variant[1] if variant else term)
     candidates = []
-    for url in manufacturer_sitemap(store, timeout):
-        name = urlsplit(url).path.strip('/').removesuffix('/p').replace('-', ' ')
+    for url, name, path_key in rows:
+        # Sitemap items have no structured identifiers. Any resolver match
+        # must include the model (or its appliance family) in this path.
+        if needle not in path_key:
+            continue
         item = {'name': name, 'url': url, 'discovery_method': 'manufacturer_sitemap'}
         if resolve_candidate(identity, item).accepted:
             candidates.append(item)

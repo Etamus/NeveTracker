@@ -192,6 +192,60 @@ def _parse_shipping_quote(text):
     return {key: value for key, value in result.items() if value is not None}
 
 
+def _dufrio_panel_quote(markup, cep):
+    from bs4 import BeautifulSoup
+    from services.product_resolver import normalize_text
+    soup = BeautifulSoup(markup, 'html.parser')
+    title = soup.select_one('.shipping-calculator__title')
+    if not title or re.sub(r'\D', '', title.get_text()) != cep:
+        return {}
+    options = []
+    for row in soup.select('.shipping-options__item'):
+        label = row.select_one('.shipping-options__label')
+        deadline = row.select_one('.shipping-options__deadline')
+        value = row.select_one('.shipping-options__value')
+        parts = [node.get_text('', strip=True) if node else '' for node in (label, deadline, value)]
+        if normalize_text(parts[2]) in {'gratis', 'gratuito', 'r 0 00'}:
+            parts[2] = 'Frete grátis'
+        quote = _parse_shipping_quote(' '.join(parts))
+        if not quote:
+            continue
+        days = normalize_text(parts[1])
+        if re.search(r'\bate \d+ dias?\b', days) and not re.search(r'\d+ ate \d+', days):
+            quote.pop('delivery_min_days', None)
+        if re.search(r'\b(?:util|uteis)\b', days):
+            quote['delivery_days_type'] = 'business'
+        elif 'corrido' not in days:
+            quote.pop('delivery_days_type', None)
+        if label:
+            quote['shipping_method'] = parts[0]
+        options.append(quote)
+    if not options:
+        return {}
+    best = min(options, key=lambda q: shipping_sort_key(q.get('shipping_cost'), q.get('delivery_max_days')))
+    return {**best, 'destination_zip': cep, 'logistics_source': 'dufrio_shipping_calculator',
+            'logistics_captured_at': datetime.utcnow().isoformat()}
+
+
+def _dufrio_browser_quote(page, cep, timeout_seconds):
+    cep = re.sub(r'\D', '', str(cep))
+    if len(cep) != 8:
+        return {}
+    panel = page.locator('main.view-product .shipping-calculator')
+    panel.locator('button.shipping-calculator__header').click(timeout=timeout_seconds * 1000)
+    dialog = page.locator('.location-dialog:visible')
+    field = dialog.locator('form.location-zip-form input')
+    field.fill(cep)
+    field.press('Enter')
+    formatted = cep[:5] + '-' + cep[5:]
+    dialog.get_by_text(formatted, exact=True).wait_for()
+    check_cancelled()
+    dialog.get_by_role('button', name=re.compile(r'^Confirmar\b', re.I)).click()
+    panel.locator('.shipping-calculator__title').filter(has_text=formatted).wait_for()
+    panel.locator('.shipping-options__item').first.wait_for()
+    return _dufrio_panel_quote(panel.inner_html(), cep)
+
+
 def _browser_platform_quote(page, postal_code, timeout_seconds):
     """Use public, anonymous delivery calculators from the same product page."""
     from services.offer_enrichment import _loja_integrada_rate_details
@@ -302,6 +356,8 @@ def collect_shipping_with_playwright(url, postal_code, timeout_seconds=15):
                         return {"_blocked_status": response.status}
                     if urlparse(page.url).hostname != urlparse(url).hostname:
                         return {}
+                    if urlparse(url).hostname in {'www.dufrio.com.br', 'dufrio.com.br'}:
+                        return _dufrio_browser_quote(page, postal_code, timeout_seconds)
                     platform_quote = _browser_platform_quote(page, postal_code, timeout_seconds)
                     if platform_quote:
                         record_shipping_form_found(url)
