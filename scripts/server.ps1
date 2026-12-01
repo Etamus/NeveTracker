@@ -10,6 +10,8 @@ $Logs = Join-Path $Root '.logs\server'
 New-Item -ItemType Directory -Path $Logs -Force | Out-Null
 . (Join-Path $PSScriptRoot 'node_environment.ps1')
 . (Join-Path $PSScriptRoot 'project_browser.ps1')
+. (Join-Path $PSScriptRoot 'backend_supervisor.ps1')
+$supervisor = @{ Lock = $null; RetryAt = [datetime]::MinValue; Failures = 0 }
 
 function Set-LanFirewall {
     $name = "NeveTracker-LAN-$Port"
@@ -42,8 +44,14 @@ function Get-LoopbackJson([int]$Number, [string]$Path) {
     catch { return $null }
 }
 function Test-Api([int]$ApiPort) {
-    if ((Get-LoopbackJson $ApiPort '/').status -ne 'API Online') { return $false }
-    return (Get-LoopbackJson $ApiPort '/openapi.json').info.title -eq 'NeveTracker'
+    $info = Get-LoopbackJson $ApiPort '/'
+    if ($info.status -ne 'API Online') { return $false }
+    if ($info.project) { return $info.project -eq $projectId }
+    return ((Get-LoopbackJson $ApiPort '/openapi.json').info.title -eq 'NeveTracker' -and (Test-LegacyProjectProcess $ApiPort $Root))
+}
+function Test-ProjectLan([int]$Number) {
+    $health = Get-LoopbackJson $Number '/server-health'
+    return ($health.service -eq 'NeveTracker LAN' -and ($health.project -eq $projectId -or (-not $health.project -and (Test-LegacyProjectProcess $Number $Root))))
 }
 function Test-PortFree([int]$Number) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, $Number)
@@ -161,13 +169,14 @@ try {
     $probe = [Net.Http.HttpClient]::new($handler)
     $probe.Timeout = [TimeSpan]::FromSeconds(2)
     $requestedPort = $Port
+    $projectId = Get-ProjectId $Root
     $selectedPort = $null
     foreach ($candidatePort in $requestedPort..([Math]::Min(65535, $requestedPort + 20))) {
         if (Test-PortFree $candidatePort) {
             $selectedPort = $candidatePort
             break
         }
-        if ((Get-LoopbackJson $candidatePort '/server-health').service -eq 'NeveTracker LAN') {
+        if (Test-ProjectLan $candidatePort) {
             $Port = $candidatePort
             Write-Host "NeveTracker servidor ja esta disponivel na porta $Port."
             Open-LanBrowser
@@ -178,8 +187,24 @@ try {
     $Port = $selectedPort
     if ($Port -ne $requestedPort) { Write-Warning "A porta $requestedPort esta ocupada. Usando a porta $Port." }
     # Exclusive handle is released by Windows even on a crash.
-    try { $lockStream = [IO.File]::Open((Join-Path $Logs 'launcher.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
-    catch [IO.IOException] { throw 'Outro servidor deste projeto esta iniciando ou a pasta .logs\server esta indisponivel.' }
+    $deadline = (Get-Date).AddMinutes(4)
+    while (-not $lockStream) {
+        try { $lockStream = [IO.File]::Open((Join-Path $Logs 'launcher.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            $portMarker = Join-Path $Logs 'launcher-port.txt'
+            if (Test-Path -LiteralPath $portMarker) {
+                $existingPort = Get-Content -LiteralPath $portMarker -ErrorAction SilentlyContinue
+                if ($existingPort -match '^\d{1,5}$' -and (Test-ProjectLan ([int]$existingPort))) {
+                    $Port = [int]$existingPort
+                    Open-LanBrowser
+                    exit 0
+                }
+            }
+            if ((Get-Date) -ge $deadline) { throw 'A outra inicializacao LAN ainda nao respondeu. Consulte .logs\server.' }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    Set-Content -LiteralPath (Join-Path $Logs 'launcher-port.txt') -Value $Port -Encoding ASCII
     $pythonCheck = 'import sys; assert sys.version_info[:2] >= (3, 11); import fastapi, uvicorn, httpx, scrapy, sqlalchemy, openpyxl, playwright'
     $python = Resolve-ServerPython
     $node = Resolve-ServerNode
@@ -238,6 +263,7 @@ try {
             }
         }
     }
+    $startupLock = Enter-ProjectStartup $Root
     $apiPort = $null
     foreach ($candidatePort in 8000..8099) {
         if (-not (Test-PortFree $candidatePort) -and (Test-Api $candidatePort)) { $apiPort = $candidatePort; break }
@@ -258,6 +284,7 @@ try {
             Write-Warning 'O backend existente pode estar desatualizado. Encerre a instancia anterior e abra o NeveTracker novamente para usar a aceleracao precisa.'
         }
     }
+    $startupLock.Dispose(); $startupLock = $null
     $env:NEVETRACKER_BACKEND_URL = "http://127.0.0.1:$apiPort"
     $env:NEVETRACKER_LAN_DIST = $build
     $webProcess = Start-Process $python -ArgumentList @('-m','uvicorn','lan_server:app','--host','0.0.0.0','--port',"$Port") -WorkingDirectory (Join-Path $Root 'backend') -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Logs 'web.out.log') -RedirectStandardError (Join-Path $Logs 'web.error.log') -PassThru
@@ -274,16 +301,20 @@ try {
     Write-Host 'Mantenha este console aberto. Ctrl+C encerra os processos iniciados aqui.'
     Open-LanBrowser
     while ($true) {
-        if ($webProcess.HasExited -or ($apiProcess -and $apiProcess.HasExited)) { throw 'Um dos servicos encerrou. Consulte .logs\server.' }
+        if ($webProcess.HasExited) { throw 'A interface encerrou. Consulte .logs\server.' }
+        $replacement = Update-BackendSupervisor $supervisor $apiProcess $python (Join-Path $Root 'backend') $Logs $apiPort
+        if ($replacement) { $apiProcess = $replacement }
         Start-Sleep -Seconds 2
     }
 } catch {
     Write-Host "ERRO: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 } finally {
+    if ($startupLock) { $startupLock.Dispose() }
     foreach ($ownedProcess in @($webProcess,$apiProcess)) {
         if ($ownedProcess) { try { if (-not $ownedProcess.HasExited) { Stop-Process -Id $ownedProcess.Id -Force } } catch {} }
     }
     if ($lockStream) { $lockStream.Dispose() }
+    if ($supervisor.Lock) { $supervisor.Lock.Dispose() }
     if ($probe) { $probe.Dispose() }
 }

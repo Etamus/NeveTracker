@@ -199,43 +199,116 @@ class ExtractionAccessTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code,401)
             self.assertEqual(self.client.get(path,headers=self.headers('VIEWER')).status_code,200)
 
-    def test_viewer_search_appends_exact_postal_with_original_quote_and_manager_does_not_write(self):
+    def test_navbar_date_and_picker_by_role_and_destination(self):
         from models.product import OfferObservation
         stamp = datetime(2026, 11, 20, 12)
         with self.sessions() as db:
             product = Product(sku='W11509387', name='Filtro W11509387', brand='Brastemp', category='Filtros')
             db.add(product); db.flush()
             for cep in ('01001000', '30130003'):
-                db.add(PriceHistory(product_id=product.id, price=100, store='Dufrio', source='Dufrio', url='https://www.dufrio.com.br/item',
-                                    timestamp=stamp, destination_zip=cep, shipping_cost=0, logistics_captured_at=stamp))
+                db.add(PriceHistory(product_id=product.id, price=100, store='Dufrio', source='Dufrio',
+                                    url='https://www.dufrio.com.br/item', timestamp=stamp, destination_zip=cep,
+                                    shipping_cost=0, logistics_captured_at=stamp))
             db.commit()
         params = {'q': 'W11509387', 'postal_codes': '01001-000'}
-        manager = self.client.get('/products/search', params=params, headers=self.headers('ALICE')).json()['results']
-        viewer = self.client.get('/products/search', params=params, headers=self.headers('VIEWER')).json()['results']
-        self.assertEqual(len(manager), 1); self.assertEqual(len(viewer), 1)
-        self.assertEqual(viewer[0]['destination_zip'], '01001000')
-        self.assertEqual(viewer[0]['shipping_cost'], 0)
-        self.assertNotEqual(manager[0]['last_update'], viewer[0]['last_update'])
-        later_manager = self.client.get('/products/search', params=params, headers=self.headers('ADMIN_A')).json()['results']
-        self.assertEqual(later_manager[0]['last_update'], manager[0]['last_update'])
+        with patch('services.extraction_queue.start_navbar_lookup_if_idle') as start:
+            for name in (None, 'BOB', 'VIEWER', 'ALICE', 'ADMIN_A'):
+                headers = self.headers(name) if name else {}
+                selected = self.client.post('/products/search/batch?navbar=true', headers=headers,
+                    json={'skus': ['W11509387', 'NOT_IN_DB'], 'local_only': True, 'postal_codes': ['01001000']})
+                self.assertEqual(selected.status_code, 200, selected.text)
+                item, = selected.json()['results']
+                self.assertEqual(item['last_update'], stamp.isoformat())
+                start.assert_not_called()
+                start.return_value = 42
+                typed = self.client.get('/products/search', params=params, headers=headers).json()
+                item, = typed['results']
+                self.assertEqual((item['destination_zip'], item['shipping_cost'], item['logistics_captured_at']),
+                                 ('01001000', 0, stamp.isoformat()))
+                if name in ('VIEWER', 'BOB'):
+                    shown = datetime.fromisoformat(item['last_update'].replace('Z', '+00:00'))
+                    self.assertLess(abs(datetime.now(shown.tzinfo).timestamp() - shown.timestamp()), 10)
+                else:
+                    self.assertEqual(item['last_update'], stamp.isoformat())
+                if name in ('ADMIN_A', 'ALICE'):
+                    start.assert_called_once_with('W11509387', 'W11509387', ['01001000'], self.tokens[name][0])
+                    self.assertEqual(typed['lookup_id'], 42)
+                else:
+                    start.assert_not_called()
+                    self.assertIsNone(typed['lookup_id'])
+                start.reset_mock()
         with self.sessions() as db:
-            self.assertEqual(db.query(PriceHistory).count(), 3)
-            self.assertEqual(db.query(PriceHistory).filter(PriceHistory.timestamp == stamp).count(), 2)
-            self.assertEqual(db.query(OfferObservation.origin).scalar(), 'navbar_copy')
+            self.assertEqual(db.query(PriceHistory).count(), 2)
+            self.assertEqual(db.query(OfferObservation).count(), 0)
 
-    def test_logged_in_users_can_search_new_content_but_guests_cannot(self):
-        result={'results':[{'sku':None,'name':'Produto novo','store':'Dufrio','source':'Dufrio','url':'https://www.dufrio.com.br/novo.html','current_price':123}], 'comparison':[], 'stores':[]}
-        for name in ('ALICE','BOB','VIEWER'):
-            with patch('routes.products._quick_navbar_results',return_value=result['results']) as scrape:
-                response=self.client.get('/products/search',params={'q':'Produto fora do banco'},headers=self.headers(name))
-                self.assertEqual(response.status_code,200,response.text)
-                self.assertEqual(response.json()['results'][0]['current_price'],123)
-                scrape.assert_called_once()
-                self.assertEqual(scrape.call_args.args[3],['01001000'])
-        with patch('routes.products.run_all_scrapers') as scrape:
-            self.assertEqual(self.client.get('/products/search',params={'q':'Produto fora do banco'}).json()['results'],[])
-            self.assertEqual(self.client.get('/products/search',params={'q':'Produto fora do banco'},headers={'Authorization':'Bearer invalid'}).status_code,401)
-            scrape.assert_not_called()
+    def test_typed_sku_matches_picker_even_when_sellers_were_updated_on_different_days(self):
+        # The first two offers fall on different dates in UTC but the same day in Brasilia.
+        dated = [('W11509387', 'A', 10, datetime(2026,11,29,22)),
+                 ('W11509387', 'B', 11, datetime(2026,11,30,1)),
+                 ('W11509387', 'C', 1, datetime(2026,11,28,20)),
+                 ('W11199342', 'D', 20, datetime(2026,11,26,12))]
+        with self.sessions() as db:
+            for sku, seller, price, stamp in dated:
+                product = Product(sku=sku, name=f'Filtro {sku}')
+                db.add(product); db.flush()
+                db.add(PriceHistory(product_id=product.id, price=price, store=seller, source='Dufrio',
+                                    url=f'https://www.dufrio.com.br/{seller}', destination_zip='01001000', timestamp=stamp))
+            db.commit()
+        for name in ('VIEWER', 'BOB'):
+            for query, expected in [('Filtro', {10, 11, 20}), ('W11509387', {1, 10, 11})]:
+                result = self.client.get('/products/search', params={'q': query}, headers=self.headers(name))
+                self.assertEqual({row['current_price'] for row in result.json()['results']}, expected)
+            picked = self.client.post('/products/search/batch?navbar=true', headers=self.headers(name),
+                                      json={'skus': ['W11509387'], 'local_only': True}).json()
+            self.assertEqual([(r['id'], r['current_price']) for r in picked['results']],
+                             [(r['id'], r['current_price']) for r in result.json()['results']])
+        guest = self.client.get('/products/search?q=W11509387').json()
+        self.assertEqual({row['current_price'] for row in guest['results']}, {1, 10, 11})
+
+    def test_single_navbar_sku_keeps_sellers_after_many_cheaper_postal_quotes(self):
+        sku = 'W10531315'
+        with self.sessions.begin() as db:
+            sensor = Product(sku=sku, name='Sensor Brastemp', brand='Brastemp')
+            kit = Product(sku=sku, name='Kit Consul', brand='Consul')
+            db.add_all([sensor, kit])
+            db.flush()
+            for i in range(250):
+                db.add(PriceHistory(product_id=sensor.id, destination_zip=f'{1001000+i:08d}', price=10,
+                                    store='Dufrio', source='Dufrio', url='https://www.dufrio.com.br/sensor'))
+            db.add(PriceHistory(product_id=kit.id, destination_zip='01001000', price=25, store='Friolar',
+                                source='Friolar', url='https://www.friolar.com.br/kit'))
+        headers = self.headers('VIEWER')
+        typed = self.client.get('/products/search', params={'q': sku}, headers=headers).json()
+        picked = self.client.post('/products/search/batch?navbar=true', headers=headers,
+                                  json={'skus':[sku], 'local_only':True}).json()
+        for data in (typed, picked):
+            self.assertEqual(len(data['results']), 251)
+            self.assertEqual({item['store'] for item in data['results']}, {'Friolar','Dufrio'})
+
+    def test_recovery_uses_admin_session_while_main_api_is_down(self):
+        from lan_server import create_lan_app
+        gateway = create_lan_app(self.temp.name, 'http://127.0.0.1:8083')
+        gateway.dependency_overrides[get_db] = self.client.app.dependency_overrides[get_db]
+        with TestClient(gateway) as client, patch('lan_server.signal_recovery') as signal:
+            for name, status in [(None, 401), ('BOB', 403), ('VIEWER', 403)]:
+                self.assertEqual(client.get('/server-recovery', headers=self.headers(name) if name else {}).status_code, status)
+                self.assertEqual(client.post('/server-recovery', headers=self.headers(name) if name else {}).status_code, status)
+            signal.assert_not_called()
+            for name in ('ADMIN_A', 'ALICE'):
+                self.assertEqual(client.get('/server-recovery', headers=self.headers(name)).status_code, 204)
+                signal.assert_not_called()
+                self.assertEqual(client.post('/server-recovery', headers=self.headers(name)).status_code, 202)
+                signal.assert_called_once_with(8083)
+                signal.reset_mock()
+
+    def test_missing_navbar_sku_for_guests_governors_and_viewers_never_collects(self):
+        for name in (None, 'BOB', 'VIEWER'):
+            res = self.client.get('/products/search?q=ProdutoNovo', headers=self.headers(name) if name else {})
+            self.assertEqual(res.json()['results'], [])
+            self.assertIsNone(res.json()['lookup_id'])
+        with self.sessions() as db:
+            self.assertEqual(db.query(ExtractionJob).count(), 0)
+        self.assertEqual(self.client.get('/products/search?q=ProdutoNovo', headers={'Authorization':'Bearer invalid'}).status_code,401)
 
     def test_metadata_does_not_register_codes_mentioned_in_product_names(self):
         with self.sessions() as db:
@@ -247,27 +320,47 @@ class ExtractionAccessTests(unittest.TestCase):
         with self.sessions() as db:
             self.assertIsNone(db.query(KnownSku).filter_by(sku='W12345678').first())
 
-    def test_live_exact_sku_search_does_not_register_material(self):
-        with patch('routes.products._quick_navbar_results', return_value=[]) as scrape:
-            response = self.client.get('/products/search?q=W12345678', headers=self.headers('ALICE'))
-            self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(scrape.call_args.args[2:], ('W12345678', ['01001000']))
+    def test_idle_admin_quick_lookup_is_processed_and_poll_completes(self):
+        response = self.client.get('/products/search?q=W12345678', headers=self.headers('ADMIN_A'))
+        self.assertEqual(response.status_code, 200, response.text)
+        item_id = response.json()['lookup_id']
+        poll = '/products/search/lookups/poll'
+        self.assertFalse(self.client.post(poll, json=[item_id], headers=self.headers('ADMIN_A')).json()['ready'])
+        self.assertEqual(self.client.post(poll, json=[item_id], headers=self.headers('BOB')).status_code, 404)
+        with self.sessions() as db:
+            job = db.query(ExtractionJob).one()
+            self.assertEqual((job.kind, job.mode, job.total_skus), ('navbar', 'quick', 1))
+            job_id = job.id
+        previous = queue._processor
+        offer = {'sku':'W12345678','name':'Filtro W12345678','store':'Dufrio','source':'Dufrio',
+                 'url':'https://www.dufrio.com.br/item','current_price':123,'destination_zip':'01001000'}
+        try:
+            queue.configure_extraction_processor(process_extraction_queue_item)
+            with patch('routes.products.SessionLocal', self.sessions), patch('routes.products._quick_navbar_results', return_value=[offer]) as collect:
+                queue._process_job_batch(job_id)
+                self.assertEqual(collect.call_args.args[1:], ('W12345678', 'W12345678', ['01001000']))
+        finally:
+            queue.configure_extraction_processor(previous)
+        result = self.client.post(poll, json=[item_id], headers=self.headers('ADMIN_A')).json()
+        self.assertTrue(result['ready'], result)
+        self.assertEqual(result['results'][0]['current_price'], 123)
         with self.sessions() as db:
             self.assertIsNone(db.query(KnownSku).filter_by(sku='W12345678').first())
 
-    def test_live_navbar_search_joins_other_users_extraction_as_an_isolated_quick_item(self):
-        job = queue.enqueue_extraction_job(['W11509387'], mode='precise', stores=['magalu'], owner_user_id=self.tokens['ALICE'][0])
-        with patch('routes.products._quick_navbar_results') as scrape:
-            response=self.client.get('/products/search?q=ProdutoNovo',headers=self.headers('BOB'))
-            self.assertEqual(response.status_code,200)
-            scrape.assert_not_called()
-        item_id = response.json()['lookup_id']
-        options = queue._mark_item_running(job['id'], item_id)
-        self.assertEqual(options['mode'], 'quick')
-        self.assertEqual(options['stores'], [])
-        self.assertEqual(options['postal_codes'], ['01001000'])
-        self.assertEqual(queue.get_extraction_job(job['id'])['mode'], 'precise')
-        self.assertEqual(self.client.get(f'/products/search/lookup/{item_id}', headers=self.headers('ALICE')).status_code, 404)
+    def test_active_job_is_unchanged_by_admin_search(self):
+        job = queue.enqueue_extraction_job(['W11509387'], mode='precise', owner_user_id=self.tokens['ALICE'][0])
+        for name in ('ADMIN_A', 'ALICE'):
+            response = self.client.get('/products/search?q=W12345678', headers=self.headers(name))
+            self.assertIsNone(response.json()['lookup_id'])
+        with self.sessions() as db:
+            saved = db.query(ExtractionJob).one()
+            self.assertEqual((saved.id, saved.mode, [item.sku for item in saved.items]), (job['id'], 'precise', ['W11509387']))
+
+    def test_simultaneous_admin_searches_reserve_only_one_quick_job(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ids = list(pool.map(lambda name: self.client.get('/products/search?q=W11509387',
+                headers=self.headers(name)).json()['lookup_id'], ('ADMIN_A', 'ADMIN_B')))
+        self.assertEqual(sum(item is not None for item in ids), 1)
 
     def test_scheduler_reuses_the_latest_saved_execution_filters(self):
         from services.extraction_scheduler import _run_cycle, _schedule_snapshot

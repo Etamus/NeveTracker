@@ -26,7 +26,7 @@ from services.extraction_queue import (
 from services.extraction_scheduler import start_extraction_scheduler
 from services.sku_metadata_seed import seed_sku_business_metadata
 
-Base.metadata.create_all(bind=engine)
+from services.backend_instance import PROJECT_ID, claim_database
 
 
 def _ensure_sqlite_columns():
@@ -253,29 +253,38 @@ def _ensure_sqlite_columns():
         )
 
 
-_ensure_sqlite_columns()
-if engine.dialect.name == "postgresql":
-    with engine.begin() as connection:
-        connection.exec_driver_sql(
-            "ALTER TABLE crawler_control ADD COLUMN IF NOT EXISTS hardware_acceleration BOOLEAN NOT NULL DEFAULT FALSE"
-        )
-        for table, column in (('extraction_schedule', 'execution_filters_json'), ('crawler_control', 'priority_json'), ('extraction_job_items', 'plan_json')):
-            connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT')
-from services.availability_migration import ensure_nullable_price
-ensure_nullable_price(engine)
+def initialize_database():
+    from services.availability_migration import ensure_nullable_price
+    from services.price_observations import backfill_observations
+
+    Base.metadata.create_all(bind=engine)
+    _ensure_sqlite_columns()
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE crawler_control ADD COLUMN IF NOT EXISTS hardware_acceleration BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+            for table, column in (('extraction_schedule', 'execution_filters_json'), ('crawler_control', 'priority_json'), ('extraction_job_items', 'plan_json')):
+                connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT')
+    ensure_nullable_price(engine)
+    with SessionLocal() as db:
+        backfill_observations(db)
+        seed_sku_business_metadata(db, create_missing=False)
+        ensure_owner_user(db)
 
 
-# Materials are created by explicit imports/requests; titles are never a catalog.
-
-from services.price_observations import backfill_observations
-with SessionLocal() as history_db:
-    backfill_observations(history_db)
-
-with SessionLocal() as metadata_db:
-    seed_sku_business_metadata(metadata_db, create_missing=False)
-
-with SessionLocal() as auth_db:
-    ensure_owner_user(auth_db)
+def validate_installation_database():
+    try:
+        lease = claim_database(engine)
+    except BlockingIOError:
+        with engine.connect() as db:
+            db.exec_driver_sql("SELECT id FROM auth_users LIMIT 1")
+        return
+    try:
+        initialize_database()
+    finally:
+        if lease:
+            lease.close()
 
 app = FastAPI(title="NeveTracker")
 
@@ -288,6 +297,8 @@ origins = [
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
+    # iniciar.bat may move Vite to the next available loopback port.
+    allow_origin_regex=r"http://(?:localhost|127\.0\.0\.1):(?:517[3-9]|51[89]\d|52[0-6]\d|527[0-3])",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -309,6 +320,10 @@ app.include_router(
 
 @app.on_event("startup")
 def start_background_services():
+    # Workers are process-lifetime threads. Windows releases this file handle
+    # even after a forced termination, allowing checkpoint recovery on restart.
+    app.state.database_lease = claim_database(engine)
+    initialize_database()
     from services.database_maintenance import start_database_maintenance
     start_database_maintenance(engine)
     configure_extraction_processor(process_extraction_queue_item)
@@ -320,4 +335,4 @@ def start_background_services():
 
 @app.get("/")
 async def root():
-    return {"status": "API Online"}
+    return {"status": "API Online", "project": PROJECT_ID}

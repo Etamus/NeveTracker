@@ -6,13 +6,17 @@ Only the frontend build directory is exposed as static files.
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
 from starlette.staticfiles import StaticFiles
+from backend_recovery import signal_recovery
+from services.auth_service import require_developer
+from services.backend_instance import PROJECT_ID
 
 HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
                'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length'}
@@ -41,7 +45,19 @@ def create_lan_app(directory, backend_url, transport=None):
 
     @application.get('/server-health')
     async def health():
-        return {'service': 'NeveTracker LAN', 'api_url': '/api'}
+        return {'service': 'NeveTracker LAN', 'api_url': '/api', 'project': PROJECT_ID}
+
+    @application.get('/server-recovery', status_code=204)
+    def recovery_access(_admin=Depends(require_developer)):
+        return Response(status_code=204, headers={'Cache-Control': 'private, no-store'})
+
+    @application.post('/server-recovery', status_code=202)
+    def recover_backend(_admin=Depends(require_developer)):
+        try:
+            signal_recovery(urlsplit(backend_url).port or 80)
+        except OSError as exc:
+            raise HTTPException(503, 'Verifique o inicializador no servidor.') from exc
+        return {'requested': True}
 
     @application.api_route('/api', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'])
     @application.api_route('/api/{path:path}', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'])

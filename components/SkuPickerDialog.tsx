@@ -159,20 +159,23 @@ export default function SkuPickerDialog({ initialSelection, action, actionBusy =
         </div>
         <div className="sku-selector-toolbar">
           <Search size={16} />
-          <input type="search" aria-label="Filtrar SKUs" placeholder="Buscar" maxLength={250} value={filter} data-dialog-autofocus
-            onChange={(event) => {
-              bulkRequest.current?.abort();
-              bulkRequest.current = null;
-              setSelectingAll(false);
-              setBulkError("");
-              setError("");
-              setResult(null);
-              setTotal(0);
-              setLoading(true);
-              setPage(1);
-              setFilter(event.target.value);
-              if (list.current) list.current.scrollTop = 0;
-            }} />
+          <div className="sku-selector-input">
+            <input type="search" aria-label="Filtrar SKUs" maxLength={250} value={filter} data-dialog-autofocus
+              onChange={(event) => {
+                bulkRequest.current?.abort();
+                bulkRequest.current = null;
+                setSelectingAll(false);
+                setBulkError("");
+                setError("");
+                setResult(null);
+                setTotal(0);
+                setLoading(true);
+                setPage(1);
+                setFilter(event.target.value);
+                if (list.current) list.current.scrollTop = 0;
+              }} />
+            {!filter && <span aria-hidden="true">Buscar</span>}
+          </div>
         </div>
         <div className="sku-selector-results">
           <div className="sku-selector-list" ref={list} aria-busy={loading}>

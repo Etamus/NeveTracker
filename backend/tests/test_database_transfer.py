@@ -44,10 +44,12 @@ class DatabaseTransferTests(unittest.TestCase):
     def test_download_and_restore_include_users_roles_and_valid_passwords(self):
         from services.auth_service import set_password, verify_password
         with Session(self.source) as db:
-            account = AuthUser(username='consulta_teste', role='viewer', created_by_id=1)
+            account = AuthUser(username='consulta_teste', role='viewer', created_by_id=1,
+                               logistics_postal_code='30130003', avatar_data_url='data:image/png;base64,YWJj')
             set_password(account, 'senha-de-teste')
             db.add(account)
             db.commit()
+            dates = (account.created_at, account.updated_at, account.last_login)
         filename = self.export()
         with closing(sqlite3.connect(filename)) as downloaded:
             self.assertEqual(downloaded.execute('SELECT count(*) FROM auth_users').fetchone()[0], 2)
@@ -56,6 +58,9 @@ class DatabaseTransferTests(unittest.TestCase):
         with Session(self.target) as db:
             restored = db.query(AuthUser).filter_by(username='consulta_teste').one()
             self.assertEqual((restored.role, restored.created_by_id), ('viewer', 1))
+            self.assertEqual((restored.created_at, restored.updated_at, restored.last_login), dates)
+            self.assertEqual(restored.logistics_postal_code, '30130003')
+            self.assertEqual(restored.avatar_data_url, 'data:image/png;base64,YWJj')
             self.assertTrue(verify_password(restored, 'senha-de-teste'))
 
     def test_invalid_file_preserves_current_database(self):

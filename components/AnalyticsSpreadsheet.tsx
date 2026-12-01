@@ -36,8 +36,8 @@ type SummaryResponse = { items: SummaryItem[]; total: number; page: number; page
 type SheetOptions = { sources: string[]; sellers: string[] };
 const PAGE_SIZE = 50;
 const databaseViews = [
-  { key: "summary", label: "Resumo por SKU", icon: Box },
   { key: "offers", label: "Resumo por Lojista", icon: Store },
+  { key: "summary", label: "Resumo por SKU", icon: Box },
   { key: "lead", label: "Prazos por estado", icon: Truck },
 ] as const;
 const updateFormatter = new Intl.DateTimeFormat("pt-BR", { timeZone: "Etc/GMT+3", dateStyle: "short", timeStyle: "short" });
@@ -51,7 +51,7 @@ function formatUpdate(value?: string | null) {
 export default function AnalyticsSpreadsheet({ navbarSearch, navbarLoading, postalCodes }: {
   navbarSearch: { text: string; skus: string[] }; navbarLoading: boolean; postalCodes?: string[];
 }) {
-  const [view, setView] = useState<"summary" | "offers" | "lead">("summary");
+  const [view, setView] = useState<"summary" | "offers" | "lead">("offers");
   const [leadRows, setLeadRows] = useState<LeadRow[]>([]);
   const [selectedStates, setSelectedStates] = useState<Map<string, string>>(() => new Map());
   const stateOptions = useMemo(() => {

@@ -339,7 +339,7 @@ try {
     try {
         Invoke-Logged $VenvPython @(
             "-c",
-            "import fastapi, uvicorn, sqlalchemy, openpyxl, scrapy, playwright, multipart; from fastapi.testclient import TestClient; import main; response=TestClient(main.app).get('/'); assert response.status_code == 200 and response.json().get('status') == 'API Online'; print('Backend e banco validados')"
+            "import fastapi, uvicorn, sqlalchemy, openpyxl, scrapy, playwright, multipart; from fastapi.testclient import TestClient; import main; main.validate_installation_database(); response=TestClient(main.app).get('/'); assert response.status_code == 200 and response.json().get('status') == 'API Online'; print('Backend e banco validados')"
         ) 1
     } finally {
         Pop-Location

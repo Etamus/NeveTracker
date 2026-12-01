@@ -365,18 +365,19 @@ const buildComparisonRows = (products: Product[]) => {
     );
 };
 
-const displayDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const displayDate = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+const observationDate = (value: string) => new Date(/Z|[+-]\d\d:\d\d$/i.test(value) ? value : `${value}Z`);
 const formatDate = (value?: string) => {
   if (!value) return "—";
-  const date = new Date(value);
+  const date = observationDate(value);
   if (Number.isNaN(date.getTime())) return "—";
   return displayDate.format(date);
 };
 
 const productMatchesDate = (product: Product, dateRange: DateRange) => {
   if (dateRange === "all") return true;
-  const updatedAt = new Date(/Z|[+-]\d\d:\d\d$/.test(product.last_update) ? product.last_update : `${product.last_update}Z`);
+  const updatedAt = observationDate(product.last_update);
   if (Number.isNaN(updatedAt.getTime())) return false;
 
   const day = localDay.format(updatedAt);
@@ -599,6 +600,7 @@ export default function SlidingTabs({
   const [selectedBrands, setSelectedBrands] = useState<string[]>([]);
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
   const showingReport = activeTab === 2 && analyticsMode !== "overview";
+  const hasNavbarSearch = Boolean(databaseSearch.text.trim() || databaseSearch.skus.length);
   const [reportActions,setReportActions]=useState<HTMLDivElement|null>(null);
   const [exportingOverview,setExportingOverview]=useState(false);
   const [overviewExportError,setOverviewExportError]=useState("");
@@ -968,12 +970,12 @@ export default function SlidingTabs({
   const selectedDates = dateRange === "all" ? { from: "", to: "" } : dateRange;
   const renderAnalyticsPanel = () => {
     if (analyticsMode !== "overview") {
-      if (searchCleared) return <EmptyState searched={false} />;
+      if (!hasNavbarSearch) return <section className="data-panel"><EmptyState searched={false} /></section>;
       return analyticsReport?.(analyticsMode, selectedStores, selectedBrands, {
         dateFrom: selectedDates.from, dateTo: selectedDates.to, search: resultSearch, actionsContainer: reportActions,
       });
     }
-    if (loading) return <LoadingState />;
+    if (loading && !products.length) return <LoadingState />;
     if (searchFailure) return searchFailure;
     return <MarketAnalytics formatCurrency={formatCurrency} freightMap={analyticsMap?.(selectedStores)} products={filteredProducts} rows={filteredRows}
       stores={marketStoreRanking} searched={Boolean(lastQuery)} onOpenProduct={openAnalytics} />;
@@ -1010,7 +1012,7 @@ export default function SlidingTabs({
 
       {activeTab === 3 ? (
         <Suspense fallback={<LoadingState />}><AnalyticsSpreadsheet navbarSearch={databaseSearch} navbarLoading={loading} postalCodes={searchPostals} /></Suspense>
-      ) : loading && activeTab !== 2 ? (
+      ) : loading && !products.length && activeTab !== 2 ? (
         <div className="mt-5"><LoadingState /></div>
       ) : showSelectedAnalytics ? (
         <div className="tab-scroll-region"><ProductAnalytics row={selectedRow} formatCurrency={formatCurrency} backLabel="Voltar para ofertas" onBack={() => { setSelectedRow(null); onTabChange(0); }} />{isAuthenticated && analyticsMap?.(selectedStores)}</div>
@@ -1196,7 +1198,7 @@ export default function SlidingTabs({
               )}
             </div>}
             {activeTab === 2 && <div className="analytics-toolbar-actions" ref={setReportActions}>
-              {(analyticsMode === "overview" || searchCleared || !analyticsReport) && <>
+              {(analyticsMode === "overview" || !hasNavbarSearch || !analyticsReport) && <>
                 <button type="button" className="icon-only-button icon-button" aria-label="Atualizar" data-tooltip="Atualizar" disabled={!onRefresh || !lastQuery || loading || analyticsMode !== "overview"} onClick={onRefresh}><RefreshCw size={15}/></button>
                 <button type="button" className="icon-only-button icon-button" aria-label="Exportar para Excel" data-tooltip="Exportar para Excel" disabled={!filteredRows.length || exportingOverview || loading || analyticsMode !== "overview"} onClick={()=>void exportOverview()}>{exportingOverview ? <OrbitingSpheres size={15}/> : <FileSpreadsheet size={15}/>}</button>
               </>}
@@ -1657,7 +1659,7 @@ const MarketAnalytics = ({
           <div className="data-panel__header">
             <div><h2>Cobertura das lojas</h2></div>
           </div>
-          <div className="store-ranking-list">
+          {stores.length ? <div className="store-ranking-list">
             {stores.slice(0, 8).map((store, index) => (
               <div key={store.name} className="store-ranking-row">
                 <span className="store-ranking-index">{String(index + 1).padStart(2, "0")}</span>
@@ -1672,7 +1674,7 @@ const MarketAnalytics = ({
                 </div>
               </div>
             ))}
-          </div>
+          </div> : <EmptyState searched={searched} />}
         </section>
 
         <div className="analytics-freight-panel">{freightMap}</div>

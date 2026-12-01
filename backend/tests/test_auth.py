@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from fastapi import FastAPI
@@ -7,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from database import Base, get_db
+from models.product import KnownSku
 from routes.auth import auth_router
 from services.auth_service import ensure_owner_user
 
@@ -76,6 +78,65 @@ class AuthTests(unittest.TestCase):
             headers=owner_headers,
         )
         self.assertEqual(removed.status_code, 204)
+
+    def test_user_archive_restores_profiles_credentials_and_creators_by_login(self):
+        headers = self.login()
+        def create(name, role="viewer", parent=headers):
+            response = self.client.post("/auth/users", headers=parent, json={
+                "username": name, "role": role, "password": "abcd", "avatar_data_url": "data:image/png;base64,YWJj"})
+            self.assertEqual(response.status_code, 201)
+            return response.json()["id"]
+
+        def restore(data):
+            return self.client.post("/auth/users/restore", headers=headers, files={"file": ("users.json", json.dumps(data))})
+
+        manager = create("GESTOR", "governor")
+        governor = self.login("GESTOR", "abcd")
+        child = create("CONSULTA", parent=governor)
+        self.client.put("/auth/me/preferences", headers=governor, json={"logistics_postal_code": "30130003"})
+        exported = self.client.get("/auth/users/backup", headers=headers)
+        self.assertEqual(exported.status_code, 200)
+        archive = exported.json()
+        self.assertNotIn("token", exported.text)
+        self.assertTrue(all("password" not in u for u in archive["users"]))
+        self.assertEqual(self.client.delete(f"/auth/users/{child}", headers=headers).status_code, 204)
+        self.assertEqual(self.client.delete(f"/auth/users/{manager}", headers=headers).status_code, 204)
+        create("LOCAL")
+        with self.session_factory.begin() as db:
+            db.add(KnownSku(sku="W10531315"))
+        self.assertEqual(restore(archive).json()["created"], 2)
+        self.assertEqual(restore(archive).json()["created"], 0)
+        with self.session_factory() as db:
+            self.assertEqual(db.query(KnownSku).one().sku, "W10531315")
+        self.assertEqual(self.client.get("/auth/users/backup", headers=headers).status_code, 200)
+        new = self.client.get("/auth/users/backup", headers=headers).json()["users"]
+        self.assertEqual([u for u in new if u["username"] != "LOCAL"], archive["users"])
+        self.login("CONSULTA", "abcd")
+        self.assertEqual(self.client.get("/auth/users/backup", headers=governor).status_code, 401)
+        for viewer in [self.login("GESTOR", "abcd"), self.login("CONSULTA", "abcd"), {}]:
+            expected = 403 if viewer else 401
+            self.assertEqual(self.client.get("/auth/users/backup", headers=viewer).status_code, expected)
+            self.assertEqual(self.client.post("/auth/users/restore", headers=viewer, files={"file": ("users.json", exported.content)}).status_code, expected)
+        archive["users"][0]["logistics_postal_code"] = "05402600"
+        archive["users"][-1]["avatar_data_url"] = "invalid"
+        self.assertEqual(restore(archive).status_code, 400)
+        current = self.client.get("/auth/users/backup", headers=headers).json()["users"]
+        self.assertNotEqual(current[0]["logistics_postal_code"], "05402600")
+
+    def test_user_import_revokes_sessions_only_when_credentials_or_role_change(self):
+        owner = self.login()
+        self.client.post("/auth/users", headers=owner, json={"username":"ADMIN2","password":"test","role":"administrator"})
+        admin = self.login("ADMIN2", "test")
+        backup = self.client.get("/auth/users/backup", headers=admin)
+        self.assertEqual(backup.status_code, 200)
+        archive = backup.json()
+        next(u for u in archive["users"] if u["username"] == "ADMIN2")["role"] = "viewer"
+        response = self.client.post("/auth/users/restore", headers=admin, files={"file":("users.json", json.dumps(archive))})
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["relogin_required"])
+        self.assertEqual(self.client.get("/auth/me", headers=admin).status_code, 401)
+        self.assertEqual(self.client.get("/auth/me", headers=owner).status_code, 200)
+        self.assertEqual(self.client.get("/auth/me", headers=self.login("ADMIN2","test")).json()["role"], "viewer")
 
     def test_only_owner_can_define_admins(self):
         owner_headers = self.login()

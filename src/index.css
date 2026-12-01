@@ -2016,7 +2016,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 
 .workspace-dialog--admin-list {
   width: min(640px, 100%);
-  height: min(620px, calc(calc(100vh / var(--ui-scale)) - 40px));
+  height: min(590px, calc(calc(100vh / var(--ui-scale)) - 40px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2047,11 +2047,21 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 }
 
 .admin-user-list {
+  margin-top: 8px;
   min-height: 0;
   flex: 1;
   overflow-y: auto;
   padding: 8px 12px 12px;
 }
+
+.extraction-job-card.backend-recovery-toast {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 100;
+  width: min(320px, calc(100vw - 36px));
+}
+.backend-recovery-toast button { justify-self: end; }
 
 .admin-pagination {
   min-height: 50px;
@@ -2075,6 +2085,18 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 
 .admin-create-button {
   height: 38px;
+  white-space: nowrap;
+}
+
+.admin-directory-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.admin-directory-actions .button-secondary {
+  min-height: 38px;
   white-space: nowrap;
 }
 
@@ -2565,6 +2587,13 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
   font-size: 13px;
 }
 
+.sku-selector-input { position: relative; display: flex; flex: 1; min-width: 0; }
+.sku-selector-input > span {
+  position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
+  color: color-mix(in oklab, var(--foreground) 50%, transparent);
+  font-size: 13px; pointer-events: none; user-select: none;
+}
+
 .sku-selector-results {
   display: flex;
   flex-direction: column;
@@ -2828,6 +2857,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 }
 
 .integration-modal-body { margin: 0; }
+.integration-browser-loading { display: grid; min-height: 100%; place-items: center; }
 
 .integration-group {
   padding: 16px;
@@ -3768,8 +3798,12 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 .crawler-execution-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
-  gap: 10px 14px;
+  gap: 8px;
   margin: 0;
+}
+.crawler-execution-summary > div {
+  min-width: 0;
+  border: 1px solid var(--border);
   border-radius: 7px;
   background: var(--surface-subtle);
   padding: 11px 12px;
@@ -3799,7 +3833,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 }
 
 .crawler-execution-summary + .crawler-control-grid {
-  margin-top: 10px;
+  margin-top: 32px;
 }
 
 .crawler-control-grid {
@@ -4430,14 +4464,14 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
   color: var(--foreground);
   font-size: 14px;
   line-height: 18px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .schedule-summary__content small {
   line-height: 1.45;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -5171,7 +5205,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 .analysis-comparison-card dd { font-weight: 700; }
 .analysis-comparison-card h2.metric-card__label { color: var(--muted); font-size: 12px; font-weight: 650; }
 .analysis-comparison-cards + .data-panel td:not(:first-child) { font-weight: 700; }
-.workspace-dialog--extractions { width: min(990px, calc(calc(100vw / var(--ui-scale)) - 36px)); height: min(820px, calc(calc(100dvh / var(--ui-scale)) - 36px)); max-height: calc(calc(100dvh / var(--ui-scale)) - 36px); }
+.workspace-dialog--extractions { width: min(990px, calc(calc(100vw / var(--ui-scale)) - 36px)); height: min(790px, calc(calc(100dvh / var(--ui-scale)) - 58px)); max-height: calc(calc(100dvh / var(--ui-scale)) - 36px); }
 .extraction-targets { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 1fr); gap: 20px; flex: 0 0 auto; }
 .extraction-targets .extraction-store-select { width: 100%; position: relative; }
 :is(.extraction-store-select, .extraction-seller-select) > .styled-select__trigger { font-weight: 500; }
@@ -5232,6 +5266,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 .sku-metadata-upload input { display: none; }
 .sku-metadata-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .sku-metadata-footer .sku-metadata-actions { width: 100%; }
+.sku-metadata-actions > p { min-width: 0; flex: 1 1 0; margin: 0; text-align: right; overflow-wrap: anywhere; }
 .extraction-content-scroll--metadata { overflow-y: auto !important; }
 .sku-metadata-actions .sku-metadata-upload { margin-top: 0; }
 .sku-metadata-editor .styled-select__trigger, .sku-metadata-editor .styled-select__option { font-weight: 400; }
@@ -5317,7 +5352,7 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
 .date-period__presets > button { padding: 5px 8px; border: 1px solid var(--border); border-radius: 5px; color: var(--muted); }
 .date-period__presets > button:hover { background: var(--surface-muted); color: var(--foreground); }
 .date-period__range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.date-period__range > button { display: flex; flex-direction: column; gap: 4px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; text-align: left; color: var(--muted); }
+.date-period__range > button { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; text-align: left; color: var(--muted); }
 .date-period__range strong { font-weight: 500; color: var(--foreground); }
 .date-period__range > .is-active { border-color: var(--border-strong); }
 .date-period__month { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; }

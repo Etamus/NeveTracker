@@ -11,6 +11,8 @@ $InstallScript = Join-Path $PSScriptRoot "install.ps1"
 $InstallSchemaVersion = 2
 . (Join-Path $PSScriptRoot "node_environment.ps1")
 . (Join-Path $PSScriptRoot "project_browser.ps1")
+. (Join-Path $PSScriptRoot "backend_supervisor.ps1")
+$supervisor = @{ Lock = $null; RetryAt = [datetime]::MinValue; Failures = 0 }
 $script:StartedProcesses = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
 
 New-Item -ItemType Directory -Path $LogsDir -Force | Out-Null
@@ -48,18 +50,8 @@ function Get-FreePort([int]$Preferred, [int]$Maximum) {
     throw "Nenhuma porta livre entre $Preferred e $Maximum."
 }
 
-function Set-EnvValue([string]$Path, [string]$Key, [string]$Value) {
-    $lines = if (Test-Path -LiteralPath $Path) { @(Get-Content -LiteralPath $Path) } else { @() }
-    $output = New-Object System.Collections.Generic.List[string]
-    $found = $false
-    foreach ($line in $lines) {
-        if ($line.StartsWith("$Key=", [StringComparison]::OrdinalIgnoreCase)) {
-            $output.Add("$Key=$Value")
-            $found = $true
-        } else { $output.Add($line) }
-    }
-    if (-not $found) { $output.Add("$Key=$Value") }
-    Set-Content -LiteralPath $Path -Value $output -Encoding ASCII
+function Get-LocalInstance([int]$Port, [string]$Path) {
+    try { return Invoke-RestMethod "http://127.0.0.1:${Port}$Path" -TimeoutSec 2 -ErrorAction Stop } catch { return $null }
 }
 
 function Resolve-Node {
@@ -140,6 +132,7 @@ try {
     Write-Host ""
     Write-Step "=== NeveTracker: inicializacao local ==="
 
+    $startupLock = Enter-ProjectStartup $Root
     if (-not (Test-ProjectReady)) {
         Write-Step "Ambiente ausente ou incompleto. Executando instalacao/reparo automatico..."
         & powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $InstallScript
@@ -150,31 +143,35 @@ try {
 
     $node = Resolve-Node
     Set-NodeEnvironment $node
-    $backendPort = 8000
+    $projectId = Get-ProjectId $Root
+    $backendAlreadyRunning = $false
+    $frontendAlreadyRunning = $false
+    $listeners = @([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | ForEach-Object Port)
+    foreach ($candidate in ($listeners | Sort-Object -Unique)) {
+        if ($candidate -lt 8000 -or $candidate -gt 8099) { continue }
+        $info = Get-LocalInstance $candidate '/'
+        if ($info.status -ne 'API Online') { continue }
+        if ($info.project) {
+            if ($info.project -ne $projectId) { continue }
+        } elseif ((Get-LocalInstance $candidate '/openapi.json').info.title -ne 'NeveTracker' -or
+                  -not (Test-LegacyProjectProcess $candidate $Root)) { continue }
+        $backendPort = $candidate
+        $backendAlreadyRunning = $true
+        break
+    }
+    if (-not $backendAlreadyRunning) { $backendPort = Get-FreePort 8000 8099 }
     $backendUrl = "http://127.0.0.1:$backendPort"
-    $backendAlreadyRunning = Test-HttpService "$backendUrl/" "API Online"
-    if (-not $backendAlreadyRunning -and (Test-TcpPort $backendPort)) {
-        $backendPort = Get-FreePort 8001 8099
-        $backendUrl = "http://127.0.0.1:$backendPort"
-        Write-Step "A porta 8000 pertence a outro programa. Usando $backendPort."
+    foreach ($candidate in ($listeners | Sort-Object -Unique)) {
+        if ($candidate -lt 5173 -or $candidate -gt 5273) { continue }
+        $info = Get-LocalInstance $candidate '/nevetracker-instance'
+        if ($info.project -eq $projectId -and $info.backend -eq $backendUrl) {
+            $frontendPort = $candidate; $frontendAlreadyRunning = $true; break
+        }
     }
-
-    $frontendPort = 5173
+    if (-not $frontendAlreadyRunning) { $frontendPort = Get-FreePort 5173 5273 }
     $frontendUrl = "http://127.0.0.1:$frontendPort"
-    $frontendAlreadyRunning = Test-HttpService "$frontendUrl/" "NeveTracker"
-    if ($backendPort -ne 8000 -and $frontendAlreadyRunning) {
-        $frontendAlreadyRunning = $false
-    }
-    if (-not $frontendAlreadyRunning -and (Test-TcpPort $frontendPort)) {
-        $frontendPort = Get-FreePort 5174 5273
-        $frontendUrl = "http://127.0.0.1:$frontendPort"
-        Write-Step "A porta 5173 pertence a outro programa. Usando $frontendPort."
-    }
-
-    $dbPath = (Join-Path $BackendDir "precos.db").Replace('\', '/')
-    Set-EnvValue (Join-Path $BackendDir ".env") "DATABASE_URL" "sqlite:///$dbPath"
-    Set-EnvValue (Join-Path $Root ".env.local") "VITE_API_URL" $backendUrl
-    Set-EnvValue (Join-Path $Root ".env.local") "VITE_BASE_PATH" "/"
+    $env:VITE_API_URL = $backendUrl
+    $env:VITE_BASE_PATH = '/'
 
     $backendProcess = $null
     if (-not $backendAlreadyRunning) {
@@ -221,6 +218,7 @@ try {
 
     Write-Host ""
     Write-Step "NeveTracker pronto."
+    $startupLock.Dispose(); $startupLock = $null
     Write-Host "Backend:  $backendUrl"
     Write-Host "Frontend: $frontendUrl"
     Write-Host "Logs:     $LogsDir"
@@ -237,13 +235,15 @@ try {
     Write-Host ""
     Write-Host "Este console permanecera aberto. Pressione Ctrl+C para encerrar os processos iniciados aqui."
     while ($true) {
-        foreach ($process in $script:StartedProcesses) {
-            if ($process.HasExited) {
-                $component = if ($backendProcess -and $process.Id -eq $backendProcess.Id) { "Backend" } else { "Frontend" }
-                $errorLog = if ($component -eq "Backend") { "backend.error.log" } else { "frontend.error.log" }
-                Show-LogTail (Join-Path $LogsDir $errorLog)
-                throw "$component encerrou inesperadamente (PID $($process.Id), codigo $($process.ExitCode)). Consulte $errorLog."
-            }
+        if ($frontendProcess -and $frontendProcess.HasExited) {
+            Show-LogTail (Join-Path $LogsDir "frontend.error.log")
+            throw "Frontend encerrou inesperadamente."
+        }
+        $replacement = Update-BackendSupervisor $supervisor $backendProcess $VenvPython $BackendDir $LogsDir $backendPort
+        if ($replacement) {
+            if ($backendProcess) { [void]$script:StartedProcesses.Remove($backendProcess) }
+            $backendProcess = $replacement
+            $script:StartedProcesses.Add($backendProcess)
         }
         Start-Sleep -Seconds 2
     }
@@ -252,9 +252,11 @@ try {
     Write-Host "ERRO: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 } finally {
+    if ($startupLock) { $startupLock.Dispose() }
     foreach ($process in $script:StartedProcesses) {
         try {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
         } catch {}
     }
+    if ($supervisor.Lock) { $supervisor.Lock.Dispose() }
 }

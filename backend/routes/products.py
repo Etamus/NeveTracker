@@ -8,7 +8,7 @@ import re
 import unicodedata
 from urllib.parse import parse_qs, unquote, urlparse
 
-from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
@@ -371,18 +371,24 @@ def _at_destinations(query, postal_codes):
     return query.filter(destination)
 
 
-def _find_products(db: Session, search_text: Optional[str] = None, strict=False, postal_codes=None, *, original_only=False):
+def _find_products(db: Session, search_text: Optional[str] = None, strict=False, postal_codes=None, *, original_only=False, latest_search_day=False):
     query = _at_destinations(_latest_products_query(db, original_only=original_only), postal_codes)
     if strict and search_text and not _query_terms(search_text):
         return []
 
     if search_text:
-        strict_results = (
-            _apply_search_filter(query, search_text, match_all=True)
-            .order_by(PriceHistory.price.asc())
-            .limit(30)
-            .all()
-        )
+        matched = _apply_search_filter(query, search_text, match_all=True)
+        if latest_search_day:
+            if postal_codes:
+                matched = matched.filter(PriceHistory.destination_zip.in_(postal_codes))
+            day = (func.date(PriceHistory.timestamp, '-3 hours') if db.get_bind().dialect.name == 'sqlite'
+                   else func.date(PriceHistory.timestamp - timedelta(hours=3)))
+            ranked = matched.with_entities(PriceHistory.id.label('price_id'), func.dense_rank().over(
+                partition_by=(Product.sku, case((Product.sku.is_(None), Product.id))), order_by=day.desc().nulls_last()
+            ).label('day_rank')).subquery()
+            matched = (db.query(Product, PriceHistory).join(PriceHistory, PriceHistory.product_id == Product.id)
+                       .join(ranked, ranked.c.price_id == PriceHistory.id).filter(ranked.c.day_rank == 1))
+        strict_results = matched.order_by(PriceHistory.price.asc()).limit(30).all()
         if strict_results or strict:
             return strict_results
 
@@ -431,7 +437,7 @@ def list_sku_keys(q: str = Query("", max_length=250), db: Session = Depends(get_
 
 def _product_belongs_to_sku(product, sku):
     if product.sku:
-        return _normalize_sku(product.sku) == sku
+        return product.sku.strip().upper() == sku or _normalize_sku(product.sku) == sku
     return bool(
         re.search(
             rf"(?<![A-Z0-9]){re.escape(sku)}(?![A-Z0-9])",
@@ -993,7 +999,7 @@ def process_extraction_queue_item(sku, options):
         # A network call can return after the user has stopped this job.
         event.listen(db, "before_commit", lambda _session: check_cancelled())
         if lookup := options.get('navbar_search'):
-            ceps = options['postal_codes']
+            ceps = _usable_navbar_destinations(options['postal_codes'])
             rows = _quick_navbar_results(db, lookup['query'], lookup['sku'], ceps)
             return {'status': 'updated', 'message': 'Pesquisa rápida concluída.', '_offers': rows}
         from services.marketplace_intervention import waiting_stores
@@ -1479,7 +1485,8 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
                      navbar: bool = False, actor=Depends(get_optional_current_user)):
     if not payload.local_only:
         raise HTTPException(409, 'Inicie a extração pelo modal de Extrações para acompanhar a fila.')
-    skus = _normalize_sku_list(payload.skus)
+    skus = (list(dict.fromkeys(value.strip().upper() for value in payload.skus if value.strip()))
+            if navbar else _normalize_sku_list(payload.skus))
     if not skus:
         raise HTTPException(status_code=400, detail="Informe ao menos um SKU valido.")
     search_limit = SKU_IMPORT_LIMIT
@@ -1489,17 +1496,20 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
             detail=f"Limite de {search_limit} SKUs por pesquisa.",
         )
 
-    # Keep the navbar's per-material preview bounded before hydrating price history.
-    # The Database view and exports paginate the full set of observations.
-    from services.auth_service import MANAGEMENT_ROLES
-    signed_in = navbar and actor is not None and getattr(actor, 'id', None)
-    manager = bool(signed_in and user_role(actor) in MANAGEMENT_ROLES)
-    latest = _latest_products_query(db, skus, original_only=manager)
-    if payload.postal_codes:
-        latest = latest.filter(PriceHistory.destination_zip.in_(payload.postal_codes))
+    return _saved_sku_batch(db, skus, payload.postal_codes, include_stores, navbar=navbar)
+
+
+def _saved_sku_batch(db, skus, postal_codes, include_stores, *, navbar, display_time=None):
+    # An exact material can have hundreds of quotes for different CEPs. A price
+    # cutoff on that material alone would hide sellers and entire product variants.
+    latest = _latest_products_query(db, skus, original_only=navbar)
+    if postal_codes:
+        latest = latest.filter(PriceHistory.destination_zip.in_(postal_codes))
     sort_fields = (PriceHistory.price.asc().nulls_last(), PriceHistory.id.asc())
     if len(skus) == 1:
-        rows = latest.order_by(*sort_fields).limit(250)
+        rows = latest.order_by(*sort_fields)
+        if not navbar:
+            rows = rows.limit(250)
     else:
         ranked = latest.with_entities(
             PriceHistory.id.label("price_id"),
@@ -1511,29 +1521,18 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
 
     metadata = _known_sku_metadata_map(db, skus)
     by_sku = {sku: [] for sku in skus}
-    rows = list(rows) if navbar else rows
     items = _serialize_results(rows, metadata_map=metadata, resolve_redirects=False)
-    if signed_in and rows and not manager:
-        stamp = _copy_navbar_observations(db, rows)
-        items = [{**item, 'last_update': stamp} for item in items]
+    if navbar and len(skus) == 1 and not items:
+        # Older imports may only identify the SKU in the product title.
+        sku = skus[0]
+        legacy = [row for row in _find_sku_products(db, sku, postal_codes, original_only=True)
+                  if not row[0].sku and _primary_sku(row[0].name) == sku
+                  and (not postal_codes or row[1].destination_zip in postal_codes)]
+        items = _serialize_results(legacy, metadata_map=metadata, resolve_redirects=False)
     for item in items:
+        if display_time:
+            item['last_update'] = display_time
         by_sku[item["sku"]].append(item)
-    lookup_ids = []
-    if signed_in:
-        from services.extraction_queue import append_navbar_lookups
-        destinations = _usable_navbar_destinations(payload.postal_codes or ['01001000'])
-        missing = []
-        for sku in skus:
-            covered = {item['destination_zip'] for item in by_sku[sku] if item.get('destination_zip')}
-            ceps = [cep for cep in destinations if cep not in covered] if payload.postal_codes or not by_sku[sku] else []
-            if ceps:
-                missing.append((sku, sku, ceps))
-        if missing:
-            db.rollback()
-            lookup_ids = append_navbar_lookups(missing, actor.id)
-            if not lookup_ids:
-                query, sku, ceps = missing[0]
-                by_sku[sku].extend(_quick_navbar_results(db, query, sku, ceps))
     summaries = []
     for sku in skus:
         summary = build_summary_from_cached_results(by_sku[sku], sku)
@@ -1541,7 +1540,7 @@ def search_sku_batch(payload: SkuBatchRequest, db: Session = Depends(get_db), in
             _apply_item_metadata(row, metadata, sku)
         summaries.append(summary)
 
-    return {**_combine_summaries(summaries, skus, include_stores), **({'lookup_ids': lookup_ids} if lookup_ids else {})}
+    return _combine_summaries(summaries, skus, include_stores)
 
 
 @product_router.post("/export/analytics")
@@ -2039,23 +2038,10 @@ def _usable_navbar_destinations(postal_codes):
     return destinations
 
 
-def _copy_navbar_observations(db, rows):
-    from services.price_observations import FIELDS, record_observation
-
-    stamp = datetime.utcnow()
-    columns = tuple(column.name for column in PriceHistory.__table__.columns if column.name not in {'id', 'timestamp'})
-    for product, previous in rows:
-        values = {column: getattr(previous, column) for column in columns}
-        values['is_cached'] = True
-        copy = PriceHistory(**values, timestamp=stamp)
-        db.add(copy)
-        db.flush()
-        data = {field: getattr(previous, field, None) for field in FIELDS}
-        data.update(sku=product.sku, name=product.name, brand=product.brand, source=previous.source,
-                    store=previous.store, url=previous.url or '', destination_zip=previous.destination_zip)
-        record_observation(db, data, stamp, origin='navbar_copy', legacy_price_id=copy.id)
-    db.commit()
-    return stamp
+def _navbar_lookup_pending(item):
+    if item.status in {'failed', 'cancelled'} or item.job.cancel_requested or item.job.status in {'failed', 'cancelled', 'paused'}:
+        raise HTTPException(409, 'A pesquisa rápida foi interrompida. Os dados salvos continuam disponíveis.')
+    return item.status in {'queued', 'running', 'waiting_access'}
 
 
 @product_router.get('/search/lookup/{lookup_id}')
@@ -2064,7 +2050,7 @@ def navbar_lookup_status(lookup_id: int, db: Session = Depends(get_db), actor=De
     lookup = json.loads(item.plan_json or '{}').get('navbar_search') if item else None
     if not lookup or lookup['actor_id'] != actor.id:
         raise HTTPException(404, 'Pesquisa na fila não encontrada.')
-    if item.status in {'queued', 'running', 'waiting_access'}:
+    if _navbar_lookup_pending(item):
         return {'ready': False}
     items = json.loads(item.results_json or '[]')
     return {'ready': True, **build_summary_from_cached_results(items, lookup['query']), 'stores': []}
@@ -2078,7 +2064,7 @@ def navbar_lookup_batch(lookup_ids: list[int] = Body(max_length=MAX_JOB_SKUS), d
     plans = [json.loads(item.plan_json or '{}').get('navbar_search') for item in items]
     if len({item.id for item in items}) != len(set(lookup_ids)) or any(not plan or plan['actor_id'] != actor.id for plan in plans):
         raise HTTPException(404, 'Pesquisa na fila não encontrada.')
-    if any(item.status in {'queued', 'running', 'waiting_access'} for item in items):
+    if any(_navbar_lookup_pending(item) for item in items):
         return {'ready': False}
     summaries = [build_summary_from_cached_results(json.loads(item.results_json or '[]'), plan['query'])
                  for item, plan in zip(items, plans)]
@@ -2086,38 +2072,41 @@ def navbar_lookup_batch(lookup_ids: list[int] = Body(max_length=MAX_JOB_SKUS), d
 
 
 @product_router.get("/search")
-def search_and_update(q: str = Query(..., min_length=2, max_length=250), db: Session = Depends(get_db), actor=Depends(get_optional_current_user), postal_codes: Optional[list[str]] = Query(None), include_stores: bool = True):
-    from services.auth_service import MANAGEMENT_ROLES
-    from services.extraction_queue import append_navbar_lookup
+def search_and_update(response: Response, q: str = Query(..., min_length=2, max_length=250), db: Session = Depends(get_db), actor=Depends(get_optional_current_user), postal_codes: Optional[list[str]] = Query(None), include_stores: bool = True):
+    from services.extraction_queue import start_navbar_lookup_if_idle
 
+    response.headers['Cache-Control'] = 'private, no-store'
     search_text = q.strip()
+    if len(search_text) < 2:
+        raise HTTPException(422, 'Informe ao menos dois caracteres para pesquisar.')
     sku = _primary_sku(search_text)
+    exact = search_text.upper()
+    if sku != exact and db.query(Product.id).filter(Product.sku == exact).first():
+        sku = exact
     try:
         explicit = SkuBatchRequest(postal_codes=postal_codes if isinstance(postal_codes, list) else []).postal_codes
     except ValueError as exc:
         raise HTTPException(422, 'Informe CEPs válidos com oito dígitos.') from exc
-    manager = actor is not None and user_role(actor) in MANAGEMENT_ROLES
-    matching = ([row for row in _find_sku_products(db, sku, original_only=manager) if _product_belongs_to_sku(row[0], sku)]
-                if sku else _find_products(db, search_text, strict=True, original_only=manager))
-    requested = explicit or ['01001000']
-    allowed = set(requested)
-    rows = matching if actor is None or not explicit else [row for row in matching if row[1].destination_zip in allowed]
-    cached = _serialize_results(rows, db, resolve_redirects=False)
-    if actor is not None and rows and not manager:
-        stamp = _copy_navbar_observations(db, rows)
-        cached = [{**item, 'last_update': stamp} for item in cached]
-    covered = {price.destination_zip for _, price in rows}
-    missing = [cep for cep in requested if cep not in covered] if explicit or not cached else []
+    role = user_role(actor) if actor else None
+    preview_today = bool(role and role not in FULL_ACCESS_ROLES)
+    display_time = datetime.now(timezone.utc) if preview_today else None
+    if sku:
+        summary = _saved_sku_batch(db, [sku], explicit, include_stores, navbar=True, display_time=display_time)
+    else:
+        matching = _find_products(db, search_text, strict=True, postal_codes=explicit, original_only=True,
+                                  latest_search_day=preview_today)
+        cached = _serialize_results([row for row in matching if not explicit or row[1].destination_zip in explicit],
+                                    db, resolve_redirects=False)
+        if display_time:
+            for item in cached:
+                item['last_update'] = display_time
+        summary = build_summary_from_cached_results(cached, search_text)
+        if not include_stores:
+            summary['stores'] = []
     lookup_id = None
-    if actor is not None and missing:
-        destinations = _usable_navbar_destinations(missing)
-        if destinations:
-            db.rollback()
-            lookup_id = append_navbar_lookup(search_text, sku, destinations, actor.id)
-            if lookup_id is None:
-                cached.extend(_quick_navbar_results(db, search_text, sku, destinations))
-    summary = build_summary_from_cached_results(cached, search_text)
-    if not include_stores:
-        summary['stores'] = []
-    return {'message': 'Pesquisa rápida adicionada à fila.' if lookup_id else 'Pesquisa concluída.',
-            'lookup_id': lookup_id, **summary}
+    if role in FULL_ACCESS_ROLES:
+        actor_id = actor.id
+        db.rollback()
+        lookup_id = start_navbar_lookup_if_idle(search_text, sku, explicit or ['01001000'], actor_id)
+    return {**summary, 'message': 'Pesquisa rápida adicionada à fila.' if lookup_id else 'Pesquisa concluída.',
+            'lookup_id': lookup_id}

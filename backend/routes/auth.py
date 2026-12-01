@@ -3,12 +3,15 @@ import base64
 import binascii
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from database import get_db
 from models.auth import AuthSession, AuthUser
-from schemas.auth import LoginRequest, UserCreateRequest, UserUpdateRequest, UserPreferencesRequest
+from schemas.auth import ArchivedUser, LoginRequest, UserArchive, UserCreateRequest, UserUpdateRequest, UserPreferencesRequest
 from services.auth_service import (
     ROLE_DEVELOPER,
     ROLE_ADMINISTRATOR,
@@ -21,6 +24,7 @@ from services.auth_service import (
     get_current_user,
     normalize_username,
     require_admin,
+    require_developer,
     set_password,
     user_role,
     user_payload,
@@ -125,6 +129,73 @@ def list_users(
 ):
     users = db.query(AuthUser).order_by(AuthUser.is_owner.desc(), AuthUser.username).all()
     return {"items": [user_payload(user) for user in users]}
+
+
+@auth_router.get("/users/backup")
+def export_users(_actor: AuthUser = Depends(require_developer), db: Session = Depends(get_db)):
+    users = db.query(AuthUser).order_by(AuthUser.username).all()
+    names = {user.id: user.username for user in users}
+    archive = UserArchive(format="nevetracker-users", version=1, users=[
+        ArchivedUser(
+            username=user.username, role=user_role(user), created_by=names.get(user.created_by_id),
+            password_hash=user.password_hash, password_salt=user.password_salt,
+            avatar_data_url=user.avatar_data_url, logistics_postal_code=user.logistics_postal_code,
+            created_at=user.created_at, updated_at=user.updated_at, last_login=user.last_login,
+        ) for user in users
+    ])
+    return Response(archive.model_dump_json(), media_type="application/json", headers={
+        "Content-Disposition": 'attachment; filename="nevetracker-usuarios.json"', "Cache-Control": "no-store",
+    })
+
+
+@auth_router.post("/users/restore")
+def import_users(file: UploadFile, actor: AuthUser = Depends(require_developer), db: Session = Depends(get_db)):
+    try:
+        archive = UserArchive.model_validate_json(file.file.read())
+    except ValidationError:
+        raise HTTPException(400, "Selecione um arquivo de usuários válido do NeveTracker.") from None
+    names = {row.username for row in archive.users}
+    if len(names) != len(archive.users):
+        raise HTTPException(400, "O arquivo contém logins repetidos.")
+    for row in archive.users:
+        if (row.role == ROLE_DEVELOPER) != (row.username == "DEUSM2"):
+            raise HTTPException(400, "Perfil reservado inválido no arquivo.")
+        if row.created_by is not None and row.created_by not in names:
+            raise HTTPException(400, "O arquivo não contém a conta criadora de um usuário.")
+        _validated_avatar(row.avatar_data_url)
+
+    accounts = {user.username: user for user in db.query(AuthUser).all()}
+    created = 0
+    revoke = []
+    try:
+        for row in archive.users:
+            user = accounts.get(row.username)
+            if user is None:
+                user = accounts[row.username] = AuthUser(username=row.username, is_owner=row.username == "DEUSM2")
+                db.add(user)
+                created += 1
+            elif (user.password_hash, user.password_salt, user_role(user)) != (row.password_hash, row.password_salt, row.role):
+                revoke.append(user.id)
+            apply_user_role(user, row.role)
+            user.password_hash, user.password_salt = row.password_hash, row.password_salt
+            user.avatar_data_url, user.logistics_postal_code = row.avatar_data_url, row.logistics_postal_code
+            user.created_at, user.updated_at, user.last_login = row.created_at, row.updated_at, row.last_login
+            flag_modified(user, "updated_at")
+        db.flush()
+        for row in archive.users:
+            user = accounts[row.username]
+            creator_id = accounts[row.created_by].id if row.created_by else None
+            if user.created_by_id != creator_id:
+                user.created_by_id = creator_id
+                flag_modified(user, "updated_at")  # Preserve the archive timestamp on the second flush.
+        if revoke:
+            db.query(AuthSession).filter(AuthSession.user_id.in_(revoke)).delete(synchronize_session=False)
+        relogin = actor.id in revoke
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Conflito ao importar as contas. Nenhuma alteração foi aplicada.") from None
+    return {"count": len(names), "created": created, "relogin_required": relogin, "user": user_payload(actor)}
 
 
 @auth_router.post("/users", status_code=201)

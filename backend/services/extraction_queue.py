@@ -427,47 +427,32 @@ def get_extraction_job(job_id, include_items=False, *, include_metrics=True):
         db.close()
 
 
-def append_navbar_lookup(query, sku, ceps, actor_id):
-    ids = append_navbar_lookups([(query, sku, ceps)], actor_id)
-    return ids[0] if ids else None
-
-
-def append_navbar_lookups(requests, actor_id):
-    """An active job owns the slot; a lookup owns only its item configuration."""
-    with SessionLocal() as db:
+def start_navbar_lookup_if_idle(query, sku, ceps, actor_id):
+    """Reserve the same execution slot as manual and scheduled extractions."""
+    with _enqueue_lock, SessionLocal() as db:
+        active = db.query(ExtractionJob.id).filter(ExtractionJob.status.in_(ACTIVE_STATUSES))
+        if active.first():
+            return None
+        db.rollback()
         _begin_queue_write(db)
-        job = db.query(ExtractionJob).filter(ExtractionJob.status.in_(ACTIVE_STATUSES),
-            ExtractionJob.cancel_requested.is_(False)).order_by(ExtractionJob.priority, ExtractionJob.created_at).with_for_update().first()
-        if not job and len(requests) <= 1:
-            return []
-        if not job:
-            job_id = str(uuid.uuid4())
-            job = ExtractionJob(id=job_id, owner_user_id=actor_id, kind='navbar', status='queued',
-                                request_key=job_id, mode='quick', total_skus=0, batch_size=BATCH_SIZE)
-            db.add(job)
-            db.flush()
-        existing = {plan: item_id for plan, item_id in db.query(ExtractionJobItem.plan_json, ExtractionJobItem.id)
-                    .filter_by(job_id=job.id, store_phase='navbar').filter(ExtractionJobItem.status.in_(('queued', 'running')))}
-        items = []
-        for query, sku, ceps in requests:
-            plan = json.dumps({'mode': 'quick', 'stores': [], 'sellers': {}, 'postal_codes': ceps,
-                               'navbar_search': {'query': query, 'sku': sku, 'actor_id': actor_id}}, ensure_ascii=False)
-            if plan in existing:
-                items.append(existing[plan])
-                continue
-            if job.total_skus >= MAX_JOB_SKUS:
-                raise HTTPException(409, 'A fila atingiu a capacidade. Tente novamente quando houver espaço.')
-            item = ExtractionJobItem(job=job, sku=sku or query, position=job.total_skus, store_phase='navbar', plan_json=plan)
-            job.total_skus += 1
-            db.add(item)
-            items.append(item)
-        if job.status == 'waiting_access':
-            job.status = 'queued'
+        if db.get_bind().dialect.name == 'postgresql':
+            db.execute(text('SELECT pg_advisory_xact_lock(72491831)'))
+        if active.first():
+            return None
+        job_id = str(uuid.uuid4())
+        job = ExtractionJob(id=job_id, owner_user_id=actor_id, kind='navbar', status='queued',
+                            request_key=job_id, mode='quick', total_skus=1, batch_size=1,
+                            postal_code=ceps[0], postal_codes_json=json.dumps(ceps))
+        plan = {'mode': 'quick', 'postal_codes': ceps,
+                'navbar_search': {'query': query, 'sku': sku, 'actor_id': actor_id}}
+        item = ExtractionJobItem(job=job, sku=sku or query, position=0, store_phase='navbar',
+                                 plan_json=json.dumps(plan, ensure_ascii=False))
+        db.add(item)
         db.flush()
-        item_ids = [item if isinstance(item, int) else item.id for item in items]
+        item_id = item.id
         db.commit()
     _wake_event.set()
-    return item_ids
+    return item_id
 
 
 def get_active_extraction_job():

@@ -1,6 +1,8 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+import os
+from unittest.mock import patch
 
 import httpx
 from fastapi import FastAPI, Request
@@ -43,6 +45,24 @@ class LanServerTests(unittest.TestCase):
         response = self.client.post('/api/echo?sku=A&sku=B', content='payload', headers={'Authorization': 'Bearer secret'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'path': '/echo', 'query': 'sku=A&sku=B', 'auth': 'Bearer secret', 'body': 'payload'})
+
+    def test_recovery_signal_requires_a_live_launcher_for_the_same_port(self):
+        from backend_recovery import signal_recovery
+        root = Path(self.directory.name)
+        logs = root / '.logs'
+        logs.mkdir()
+        pulse = logs / 'backend-supervisor-8083.alive'
+        with patch('backend_recovery.__file__', str(root / 'backend' / 'backend_recovery.py')):
+            with self.assertRaises(OSError):
+                signal_recovery(8083)
+            pulse.touch()
+            with self.assertRaises(OSError):
+                signal_recovery(8084)
+            signal_recovery(8083)
+            self.assertTrue((logs / 'backend-reconnect-8083.request').is_file())
+            os.utime(pulse, (0, 0))
+            with self.assertRaises(OSError):
+                signal_recovery(8083)
 
     def test_download_and_api_status_are_preserved(self):
         response = self.client.get('/api/download')

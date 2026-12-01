@@ -65,7 +65,7 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
   const scope = useMemo(() => {
     const params = new URLSearchParams({ skus: skus.join(",") });
     if (mode === "comparison" && selectedSkus.length) selectedSkus.forEach(value => params.append("sku", value));
-    const terms = [mode === "comparison" && !skus.length ? query.trim() : "", appliedSearch].filter(Boolean).join(" ");
+    const terms = [!skus.length ? query.trim() : "", appliedSearch].filter(Boolean).join(" ");
     if (terms) params.set("search", terms);
     sources.forEach(source => params.append("source", source));
     brands.forEach(brand => params.append("brand", brand));

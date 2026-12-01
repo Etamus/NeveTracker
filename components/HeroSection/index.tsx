@@ -10,7 +10,7 @@ import OrbitingSpheres from "../OrbitingSpheres";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from "react";
 import {
-  createLucideIcon,
+  Sheet,
   BarChart3,
   Camera,
   CalendarClock,
@@ -52,6 +52,7 @@ import SkuMetadataEditor from "../SkuMetadataEditor";
 import SkuPickerDialog from "../SkuPickerDialog";
 import ScheduleTimeSelect from "../ScheduleTimeSelect";
 import BrowserAccountConnection from "../BrowserAccountConnection";
+import BackendRecoveryToast from "../BackendRecoveryToast";
 import PostalCodesDialog from "../PostalCodesDialog";
 import ExtractionStoreSelect from "../ExtractionStoreSelect";
 import PaginationFooter from "../PaginationFooter";
@@ -110,16 +111,11 @@ const readMigratedStorageValue = (key: string, previousKeys: string[]) => {
   return null;
 };
 
-// SVG Repo, Table 532219 (CC0). Lucide supplies the shared sidebar stroke and size.
-const DatabaseTableIcon = createLucideIcon("DatabaseTable", [
-  ["path", { d: "M12 10V20M3 15H21M3 10H21M6.2 20H17.8C18.9201 20 19.4802 20 19.908 19.782C20.2843 19.5903 20.5903 19.2843 20.782 18.908C21 18.4802 21 17.9201 21 16.8V7.2C21 6.0799 21 5.51984 20.782 5.09202C20.5903 4.71569 20.2843 4.40973 19.908 4.21799C19.4802 4 18.9201 4 17.8 4H6.2C5.0799 4 4.51984 4 4.09202 4.21799C3.71569 4.40973 3.40973 4.71569 3.21799 5.09202C3 5.51984 3 6.07989 3 7.2V16.8C3 17.9201 3 18.4802 3.21799 18.908C3.40973 19.2843 3.71569 19.5903 4.09202 19.782C4.51984 20 5.07989 20 6.2 20Z", key: "table" }],
-]);
-
 const navigation = [
   { tab: 0, label: "Ofertas", icon: PackageSearch },
   { tab: 1, label: "Catálogo", icon: Grid2X2 },
   { tab: 2, label: "Analytics", icon: BarChart3 },
-  { tab: 3, label: "Database", icon: DatabaseTableIcon },
+  { tab: 3, label: "Database", icon: Sheet },
 ];
 
 const analyticsViews = [
@@ -377,6 +373,7 @@ export const HeroSection = () => {
   const [authLoading, setAuthLoading] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [recoveryAdmin, setRecoveryAdmin] = useState(false);
   const extractionJobStorageKey = `${EXTRACTION_JOB_STORAGE_KEY}:${currentUser?.id ?? "guest"}`;
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [selectedAdminUser, setSelectedAdminUser] = useState<AuthUser | null>(null);
@@ -386,6 +383,9 @@ export const HeroSection = () => {
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminSaving, setAdminSaving] = useState(false);
   const [adminError, setAdminError] = useState("");
+  const userArchiveInput = useRef<HTMLInputElement>(null);
+  const [transferringUsers, setTransferringUsers] = useState(false);
+  const [userTransferStatus, setUserTransferStatus] = useState("");
   const [adminSearch, setAdminSearch] = useState("");
   const [adminPage, setAdminPage] = useState(1);
   const [showAdminPassword, setShowAdminPassword] = useState(false);
@@ -481,7 +481,7 @@ export const HeroSection = () => {
     searchError,
     setProductName,
     handleSearch,
-  } = useHeroSection(searchPostals);
+  } = useHeroSection(searchPostals, `${currentUser?.id ?? "guest"}:${resolvedUserRole(currentUser)}`);
 
   useEffect(() => {
     legacyStorageKeys("auth-user").forEach((key) => window.localStorage.removeItem(key));
@@ -489,20 +489,31 @@ export const HeroSection = () => {
     if (!token) return;
 
     let active = true;
+    let recoveryAccessChecked = false;
     let retryTimer: number | undefined;
     const restoreUser = async () => {
+      if (!active || getAuthToken() !== token) return;
       try {
-        const response = await fetch(`${getApiBaseUrl()}/auth/me`, { headers: authorizedHeaders() });
-        if (!active) return;
+        const response = await fetch(`${getApiBaseUrl()}/auth/me`, { headers: authorizedHeaders(), signal: AbortSignal.timeout(6000) });
+        if (!active || getAuthToken() !== token) return;
         if (response.status === 401 || response.status === 403) {
           window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
           setCurrentUser(null);
+          setRecoveryAdmin(false);
           return;
         }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const user = await response.json() as AuthUser;
-        if (active) setCurrentUser(user);
+        if (active && getAuthToken() === token) { setCurrentUser(user); setRecoveryAdmin(false); }
       } catch {
+        if (active && !recoveryAccessChecked && getAuthToken() === token) {
+          try {
+            const response = await fetch("/server-recovery", { headers: authorizedHeaders(), cache: "no-store",
+              redirect: "error", signal: AbortSignal.timeout(6000) });
+            recoveryAccessChecked = [204, 401, 403, 404, 405].includes(response.status);
+            if (active && getAuthToken() === token) setRecoveryAdmin(response.status === 204);
+          } catch { /* Retry session restoration after a transport failure. */ }
+        }
         if (active) retryTimer = window.setTimeout(() => void restoreUser(), 3000);
       }
     };
@@ -553,7 +564,7 @@ export const HeroSection = () => {
 
   const submitSearch = (event?: FormEvent) => {
     event?.preventDefault();
-    if (loading || !productName.trim()) return;
+    if (!productName.trim()) return;
     if (activeTab !== 2 && activeTab !== 3) setActiveTab(0);
     setSidebarOpen(false);
     void handleSearch(
@@ -597,6 +608,7 @@ export const HeroSection = () => {
 
       window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, data.access_token);
       setCurrentUser(data.user);
+      setRecoveryAdmin(false);
       setLoginUser("");
       setLoginPassword("");
       setShowLoginPassword(false);
@@ -617,6 +629,7 @@ export const HeroSection = () => {
       }).catch(() => undefined);
     }
     setCurrentUser(null);
+    setRecoveryAdmin(false);
     setAccountOpen(false);
     setIntegrationsOpen(false);
     setAdminEditorOpen(false);
@@ -841,6 +854,7 @@ export const HeroSection = () => {
     setAdminEditorOpen(false);
     setAdminSearch("");
     setAdminPage(1);
+    setUserTransferStatus("");
     setAdministrationOpen(true);
     void loadAdminUsers();
   };
@@ -849,6 +863,36 @@ export const HeroSection = () => {
     setAdminEditorOpen(false);
     setAdministrationOpen(false);
     resetAdminEditor();
+  };
+
+  const transferUsers = async (file?: File) => {
+    setAdminError("");
+    setUserTransferStatus("");
+    setTransferringUsers(true);
+    try {
+      const url = `${getApiBaseUrl()}/auth/users`;
+      if (!file) {
+        await downloadExcel(`${url}/backup`, "nevetracker-usuarios.json", authorizedHeaders());
+        return;
+      }
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(`${url}/restore`, { method: "POST", headers: authorizedHeaders(), body });
+      const data = await response.json();
+      if (!response.ok) throw new Error(apiErrorMessage(data, "Não foi possível importar os usuários."));
+      if (data.relogin_required) {
+        handleLogout();
+        setLoginOpen(true);
+        return;
+      }
+      setCurrentUser(data.user);
+      await loadAdminUsers();
+      setUserTransferStatus(`Importação concluída. Contas processadas: ${data.count}. Novas: ${data.created}.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : "Não foi possível transferir os usuários.");
+    } finally {
+      setTransferringUsers(false);
+    }
   };
 
   const openAdminCreate = () => {
@@ -1526,8 +1570,6 @@ export const HeroSection = () => {
       setSkuSelectorOpen(false);
       return;
     }
-    if (loading) return;
-
     const label = `${skus.length} ${skus.length === 1 ? "SKU selecionado" : "SKUs selecionados"}`;
     setSelectedSearchSkus(skus);
     setProductName(label);
@@ -1627,8 +1669,8 @@ export const HeroSection = () => {
       <p role="alert">{searchError}</p>
       <button type="button" className="toolbar-button" onClick={refresh}><RefreshCw size={15} />Tentar novamente</button>
     </div>;
-    if (errorPanel && (activeTab === 0 || activeTab === 1)) return errorPanel;
-    return <SlidingTabs
+    if (errorPanel && !products.length && (activeTab === 0 || activeTab === 1)) return errorPanel;
+    return <>{products.length > 0 && activeTab !== 3 && errorPanel}<SlidingTabs
       activeTab={activeTab}
       onTabChange={setActiveTab}
       analyticsMode={analyticsMode}
@@ -1641,12 +1683,12 @@ export const HeroSection = () => {
       lastQuery={lastQuery}
       databaseSearch={databaseSearch}
       searchCleared={searchCleared}
-      searchFailure={errorPanel}
+      searchFailure={!products.length && errorPanel}
       isAuthenticated={signedIn}
       onRefresh={refresh}
       analyticsMap={signedIn ? (stores) => <Suspense fallback={viewLoading}><FreightMap query={productName} selectedSkus={selectedSearchSkus} sources={stores} canRefresh={canUseExtractions} headers={authorizedHeaders} /></Suspense> : undefined}
-      analyticsReport={(mode, stores, brands, controls) => <Suspense fallback={viewLoading}><AnalysisReports mode={mode} query={mode === "comparison" ? databaseSearch.text : productName} selectedSkus={mode === "comparison" ? databaseSearch.skus : selectedSearchSkus} sources={stores} brands={brands} {...controls} /></Suspense>}
-    />;
+      analyticsReport={(mode, stores, brands, controls) => <Suspense fallback={viewLoading}><AnalysisReports mode={mode} query={databaseSearch.text} selectedSkus={databaseSearch.skus} sources={stores} brands={brands} {...controls} /></Suspense>}
+    /></>;
   }, [activeTab, analyticsMode, selectedAnalyticsRow, productName, selectedSearchSkus, canUseExtractions, handleSearch, searchError, loading, products, comparisonRows, lastQuery, databaseSearch, searchCleared, signedIn, searchPostals]);
 
   return (
@@ -1660,6 +1702,7 @@ export const HeroSection = () => {
         />
       )}
 
+      {(currentUser ? hasFullAccess(currentUserRole) : recoveryAdmin) && <BackendRecoveryToast />}
       <aside className={`app-sidebar ${sidebarOpen ? "app-sidebar--open" : ""}`}>
         <div className="app-sidebar__brand">
           <img src={theme === "dark" ? logoWhiteUrl : logoUrl} alt="NeveTracker" className="h-8 w-auto" />
@@ -1987,10 +2030,21 @@ export const HeroSection = () => {
                     </button>
                   )}
                 </div>
-                <button type="button" className="button-primary admin-create-button" onClick={openAdminCreate}>
-                  <UserPlus size={15} />
-                  Criar usuário
-                </button>
+                <div className="admin-directory-actions">
+                  <button type="button" className="button-primary admin-create-button" onClick={openAdminCreate}>
+                    <UserPlus size={15} />
+                    Criar usuário
+                  </button>
+                  {hasFullAccess(currentUserRole) && <>
+                    <button type="button" className="icon-only-button button-secondary" aria-label="Exportar usuários" data-tooltip="Exportar usuários" disabled={transferringUsers} onClick={() => void transferUsers()}><Download size={15}/></button>
+                    <button type="button" className="icon-only-button button-secondary" aria-label="Importar usuários" data-tooltip="Importar usuários" disabled={transferringUsers} onClick={() => userArchiveInput.current?.click()}><Upload size={15}/></button>
+                    <input hidden type="file" ref={userArchiveInput} accept=".json,application/json" aria-label="Arquivo de usuários" onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file && window.confirm("Importar as contas deste arquivo? Contas com o mesmo login terão seus dados e senhas atualizados.")) void transferUsers(file);
+                    }} />
+                  </>}
+                </div>
               </div>
 
               <div className="admin-user-list">
@@ -2081,6 +2135,7 @@ export const HeroSection = () => {
                 </div>
               )}
               {!adminEditorOpen && adminError && <p className="auth-error admin-directory-message">{adminError}</p>}
+              {!adminEditorOpen && userTransferStatus && <p role="status" className="admin-directory-message">{userTransferStatus}</p>}
             </div>
           </section>
         </DialogBackdrop>
@@ -2440,8 +2495,8 @@ export const HeroSection = () => {
         </DialogBackdrop>
       )}
 
-      {integrationsOpen && canManageIntegrations && (
-        <DialogBackdrop aria-label="Integrações" onDismiss={() => setIntegrationsOpen(false)}>
+      {canManageIntegrations && (
+        <DialogBackdrop key={currentUser?.id} open={integrationsOpen} aria-label="Integrações" onDismiss={() => setIntegrationsOpen(false)}>
           <section
             className="workspace-dialog workspace-dialog--integrations"
           >
@@ -2470,7 +2525,7 @@ export const HeroSection = () => {
               <div className="modal-content-panel">
                 <div className="modal-content-scroll integration-modal-body">
                   {(["mercado_livre", "shopee"] as const).map(store =>
-                    <BrowserAccountConnection key={store} store={store} active={store === activeIntegrationProvider} />
+                    <BrowserAccountConnection key={store} store={store} active={integrationsOpen && store === activeIntegrationProvider} />
                   )}
                 </div>
               </div>
@@ -2729,8 +2784,8 @@ export const HeroSection = () => {
                       </div>
                       {canManageAdvancedExtraction && <>
                         <input ref={databaseImportRef} type="file" accept=".db,.sqlite,.sqlite3" hidden onChange={event=>void importDatabase(event)}/>
-                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Baixar banco completo, incluindo usuários" aria-label="Baixar banco completo" disabled={databaseTransferBusy} onClick={()=>void downloadDatabase()}>{databaseTransferBusy?<OrbitingSpheres size={15} className="animate-spin"/>:<Download size={15}/>}</button>
-                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Importar banco completo" aria-label="Importar banco completo" disabled={databaseTransferBusy||extractionRunning||(activeExtractionJob!==null&&isExtractionJobActive(activeExtractionJob))} onClick={()=>databaseImportRef.current?.click()}><Upload size={15}/></button>
+                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Baixar banco" aria-label="Baixar banco" disabled={databaseTransferBusy} onClick={()=>void downloadDatabase()}>{databaseTransferBusy?<OrbitingSpheres size={15} className="animate-spin"/>:<Download size={15}/>}</button>
+                        <button type="button" className="icon-only-button button-secondary" data-tooltip="Importar banco" aria-label="Importar banco" disabled={databaseTransferBusy||extractionRunning||(activeExtractionJob!==null&&isExtractionJobActive(activeExtractionJob))} onClick={()=>databaseImportRef.current?.click()}><Upload size={15}/></button>
                       </>}
                       <button
                         type="button"

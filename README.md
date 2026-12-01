@@ -393,7 +393,11 @@ Em **Extrações > Cadastro de SKUs**, acima de **Dados** e com a mesma permiss�
 
 Visitantes podem pesquisar ofertas e catálogo somente nos dados salvos. Pesquisas sem correspondência permanecem vazias e não acionam scraping. Analytics, Lead Time, Database e suas rotas de dados exigem login. O CEP de referência não aparece em Configurações para visitantes. O analytics aberto por uma oferta permanece disponível, sem o mapa de fretes e com retorno para Ofertas.
 
-Usuários autenticados, inclusive Visualizadores, podem pesquisar termos livres na navbar: quando não há correspondência salva, a busca consulta as lojas pelo modo rápido e usa o CEP da própria conta. Resultados já disponíveis são reutilizados. Uma extração ativa de outro usuário impede a nova coleta até sua conclusão; a limitação ao banco aplica-se apenas aos visitantes.
+Na navbar, **Selecionar SKUs** consulta o banco e mantém as datas salvas para todos os perfis. Ao digitar uma pesquisa, administradores iniciam uma coleta rápida se a fila estiver livre. Com uma extração em andamento, a busca usa o banco. Para Governantes e Visualizadores, digitar um SKU traz as mesmas ofertas que selecionar esse SKU, com a data da pesquisa apenas na tela. Cada oferta considera seu último registro no CEP consultado. Visitantes veem as datas originais. Os CEPs selecionados delimitam os resultados.
+
+As interfaces local e de rede desta instalação podem ser abertas juntas e compartilham a mesma API. Cada arquivo SQLite tem um único backend responsável pela fila e pelas migrações. Se o processo terminar, o Windows libera o banco para o próximo início.
+
+Com `iniciar.bat` ou `servidor.bat` em execução, o inicializador monitora a porta da API e tenta religar o backend após uma queda. Na sessão de administrador, o aviso **Backend indisponível** permite antecipar a tentativa com **Reconectar**. Se a VM ou o inicializador tiver sido desligado, é necessário iniciá-lo novamente no Windows.
 
 O **CEP de referência** de **Configurações > Geral** fica salvo na própria conta e é separado por usuário também no navegador. Contas sem CEP usam `01001-000`. A lista de destinos de **Lead Time > Definir CEPs** é uma configuração separada das cotações.
 

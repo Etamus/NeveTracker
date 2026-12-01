@@ -54,6 +54,7 @@ blob-report/
 docs/
 .tools/
 .iniciar.lock/
+*.db.api.lock
 .install.lock/
 .logs/
 *.log

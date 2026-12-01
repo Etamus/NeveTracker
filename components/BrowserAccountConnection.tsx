@@ -13,18 +13,17 @@ export default function BrowserAccountConnection({ store, active }: { store: Sto
   const [account, setAccount] = useState<AccountStatus>({ status: "loading", message: "" });
   const [busy, setBusy] = useState(false);
   const [requestError, setRequestError] = useState("");
-  const visible = useRef(active);
   const changing = useRef(false);
   const version = useRef(0);
-  useEffect(() => { visible.current = active; }, [active]);
   const label = store === "shopee" ? "Shopee" : "Mercado Livre";
   useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     let timer: number | undefined;
-    const load = async (initial = false) => {
+    const load = async () => {
       const observedVersion = version.current;
       try {
-        if ((!initial && !visible.current) || changing.current) return;
+        if (changing.current) return;
         const response = await fetch(`${getApiBaseUrl()}/integrations/accounts/${store}`, { headers: apiAuthHeaders(), signal: controller.signal });
         const data = await response.json() as AccountStatus;
         if (!response.ok) throw new Error("Não foi possível consultar a conta.");
@@ -35,9 +34,9 @@ export default function BrowserAccountConnection({ store, active }: { store: Sto
         if (!controller.signal.aborted) timer = window.setTimeout(() => void load(), 2000);
       }
     };
-    void load(true);
+    void load();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [store]);
+  }, [store, active]);
   const action = async (type: "connect" | "confirm") => {
     version.current++;
     changing.current = true;
@@ -66,11 +65,12 @@ export default function BrowserAccountConnection({ store, active }: { store: Sto
     finally { changing.current = false; setBusy(false); }
   };
   const waiting = account.status === "opening" || account.status === "waiting";
+  if (active && account.status === "loading") {
+    return <div className="integration-browser-loading" role="status" aria-label={`Carregando conta do ${label}`}><OrbitingSpheres size={20} /></div>;
+  }
   return <div hidden={!active} className="integration-provider integration-provider--store integration-provider--browser">
     <div className="integration-provider__head"><div><div className="integration-provider__title"><strong>{label}</strong></div><span>Conta do navegador para coleta de anúncios e cotações.</span></div>
-      {account.enabled === undefined ? (
-        account.status === "loading" && <span role="status" aria-label="Carregando estado da conta"><OrbitingSpheres size={17} /></span>
-      ) : (
+      {account.enabled !== undefined && (
         <label className="schedule-toggle">
           <input type="checkbox" aria-label={`Usar conta do ${label}`} checked={account.enabled} disabled={busy} onChange={(event) => void configure({ enabled: event.target.checked })} />
           <span className="schedule-toggle__track" aria-hidden="true"><span className="schedule-toggle__thumb" /></span>

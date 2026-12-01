@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal, Optional
 import re
 
@@ -37,3 +38,22 @@ class UserUpdateRequest(BaseModel):
     role: Optional[Literal["developer", "administrator", "governor", "viewer"]] = None
     is_admin: Optional[bool] = None
     avatar_data_url: Optional[str] = Field(default=None, max_length=500_000)
+
+
+class ArchivedUser(BaseModel):
+    username: str = Field(pattern=r"^[A-Z0-9._-]{3,40}$")
+    role: Literal["developer", "administrator", "governor", "viewer"]
+    password_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    password_salt: str = Field(pattern=r"^[a-f0-9]{32}$")
+    logistics_postal_code: str = Field(pattern=r"^[0-9]{8}$")
+    avatar_data_url: str | None = Field(max_length=550_000)
+    created_by: str | None
+    created_at: datetime
+    updated_at: datetime
+    last_login: datetime | None
+
+
+class UserArchive(BaseModel):
+    format: Literal["nevetracker-users"]
+    version: Literal[1]
+    users: list[ArchivedUser] = Field(min_length=1)

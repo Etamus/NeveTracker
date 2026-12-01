@@ -56,7 +56,10 @@ export default function SkuMetadataEditor({ items, headers, onSaved, footerConta
       {(['category', 'cluster', 'subfamily'] as const).map((key) => <label className="settings-field" key={key}><span>{{ category: 'Categoria', cluster: 'Cluster', subfamily: 'Subfamília' }[key]}</span><input maxLength={250} disabled={busy || !sku} value={fields[key]} onChange={(event) => setFields((current) => ({ ...current, [key]: event.target.value }))} /></label>)}
       <label className="settings-field"><span>Mercado</span><StyledSelect ariaLabel="Mercado do SKU" value={fields.market_type} disabled={busy || !sku} onChange={(value) => setFields((current) => ({ ...current, market_type: value }))} options={[{ value: '', label: 'Não informado' }, { value: 'Cativo', label: 'Cativo' }, { value: 'Competitivo', label: 'Competitivo' }]} /></label>
     </div>
-    {error && <p className="auth-error" role="alert">{error}</p>}{message && <p className="analytics-sheet__status" role="status">{message}</p>}
-    {footerContainer && createPortal(<div className="sku-metadata-actions"><button type="button" className="button-primary" disabled={busy || !sku} onClick={() => void save()}>{busy && <OrbitingSpheres size={15} />}Salvar cadastro</button></div>, footerContainer)}
+    {footerContainer && createPortal(<div className="sku-metadata-actions">
+      {error && <p className="auth-error" role="alert">{error}</p>}
+      {message && <p className="analytics-sheet__status" role="status">{message}</p>}
+      <button type="button" className="button-primary" disabled={busy || !sku} onClick={() => void save()}>{busy && <OrbitingSpheres size={15} />}Salvar</button>
+    </div>, footerContainer)}
   </div>;
 }
