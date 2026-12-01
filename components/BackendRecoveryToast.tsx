@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { CircleAlert, X } from "lucide-react";
 import { apiAuthHeaders } from "../src/apiAuth";
 import { getApiBaseUrl } from "./HeroSection/viewModel";
 
-export default function BackendRecoveryToast() {
+export default function BackendRecoveryToast({ canReconnect }: { canReconnect: boolean }) {
   const [offline, setOffline] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   const lifetime = useRef<AbortController | null>(null);
@@ -24,7 +26,7 @@ export default function BackendRecoveryToast() {
       } catch { /* A failed probe is confirmed by the next one. */ }
       if (controller.signal.aborted) return;
       failures = online ? 0 : failures + 1;
-      if (online) { requestedAt.current = 0; setOffline(false); setMessage(""); }
+      if (online) { requestedAt.current = 0; setOffline(false); setDismissed(false); setMessage(""); }
       else if (failures >= 2) {
         setOffline(true);
         if (requestedAt.current && Date.now() - requestedAt.current > 30_000) {
@@ -40,7 +42,7 @@ export default function BackendRecoveryToast() {
 
   async function reconnect() {
     const controller = lifetime.current;
-    if (!controller || retrying) return;
+    if (!canReconnect || !controller || retrying) return;
     setRetrying(true);
     try {
       const response = await fetch("/server-recovery", {
@@ -62,12 +64,14 @@ export default function BackendRecoveryToast() {
     }
   }
 
-  if (!offline) return null;
+  if (!offline || (!canReconnect && dismissed)) return null;
   return <aside className="extraction-job-card backend-recovery-toast" role="status" aria-live="polite">
-    <strong>Backend indisponível</strong>
-    {message && <p>{message}</p>}
-    <button type="button" className="button-secondary" disabled={retrying} onClick={reconnect}>
+    <strong className="backend-recovery-toast__title"><CircleAlert size={16} aria-hidden="true" />Backend indisponível</strong>
+    {canReconnect ? <button type="button" className="button-secondary" disabled={retrying} onClick={reconnect}>
       {retrying ? "Reconectando…" : "Reconectar"}
-    </button>
+    </button> : <button type="button" className="icon-only-button icon-button" aria-label="Fechar aviso" data-tooltip="Fechar aviso" onClick={() => setDismissed(true)}>
+      <X size={16} aria-hidden="true" />
+    </button>}
+    {canReconnect && message && <p className="extraction-job-card__message">{message}</p>}
   </aside>;
 }

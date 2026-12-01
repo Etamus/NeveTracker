@@ -2059,9 +2059,23 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
   right: 18px;
   bottom: 18px;
   z-index: 100;
-  width: min(320px, calc(100vw - 36px));
+  width: max-content;
+  max-width: min(340px, calc(100vw - 36px));
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
 }
-.backend-recovery-toast button { justify-self: end; }
+.backend-recovery-toast__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.backend-recovery-toast__title svg { flex: none; color: var(--muted-strong); }
+.backend-recovery-toast > p { grid-column: 1 / -1; }
 
 .admin-pagination {
   min-height: 50px;

@@ -1702,7 +1702,7 @@ export const HeroSection = () => {
         />
       )}
 
-      {(currentUser ? hasFullAccess(currentUserRole) : recoveryAdmin) && <BackendRecoveryToast />}
+      <BackendRecoveryToast canReconnect={currentUser ? hasFullAccess(currentUserRole) : recoveryAdmin} />
       <aside className={`app-sidebar ${sidebarOpen ? "app-sidebar--open" : ""}`}>
         <div className="app-sidebar__brand">
           <img src={theme === "dark" ? logoWhiteUrl : logoUrl} alt="NeveTracker" className="h-8 w-auto" />

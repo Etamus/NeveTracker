@@ -1425,7 +1425,7 @@ const OffersTable = ({
 
   return (
   <div className={hasRows ? "offer-list-space" : "contents"}>
-  <section className={`data-panel paginated-panel ${!rows.length && !searched ? "flex-[0_1_420px]" : ""}`}>
+  <section className={`data-panel paginated-panel ${!hasRows ? "flex-[0_1_420px] [&_p]:min-h-[2lh]" : ""}`}>
     <div className="data-panel__header">
       <div>
         <h2>Lista de produtos</h2>
@@ -1540,7 +1540,7 @@ const OffersTable = ({
         />
       </>
     ) : (
-      <EmptyState searched={searched} fillPanel={!searched} />
+      <EmptyState searched={searched} fillPanel />
     )}
   </section>
   </div>
