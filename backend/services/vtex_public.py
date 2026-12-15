@@ -5,6 +5,8 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlencode, urlsplit, parse_qs
 from cachetools import TTLCache
+from urllib3.exceptions import InvalidHeader
+from urllib3.util.retry import Retry
 from curl_cffi.requests import Session
 from services.extraction_resources import pooled_curl_session, remaining_request_time, request_slot
 from services.product_resolver import ProductIdentity, resolve_candidate, _identifier_in_text
@@ -17,6 +19,27 @@ LABELS = {'brastemp':'Brastemp','consul':'Consul','electrolux':'Electrolux','mid
 # Retain only identifiers from a complete family scan. Prices are always read live.
 _midea_coverage = TTLCache(maxsize=512, ttl=3600)
 _coverage_lock = Lock()
+_retry_at = {}
+_retry_lock = Lock()
+
+
+def _check_capacity(store, method):
+    with _retry_lock:
+        if _retry_at.get((store, method), 0) > monotonic():
+            raise RuntimeError(f'{store}: {method} temporariamente limitado pela loja.')
+
+
+def _check_response(response, store, method):
+    if response.status_code in (429, 503):
+        try:
+            delay = Retry().get_retry_after(response)
+        except (InvalidHeader, ValueError):
+            delay = None
+        with _retry_lock:
+            key = store, method
+            _retry_at[key] = max(_retry_at.get(key, 0), monotonic() + (
+                delay if delay is not None else (60 if response.status_code == 429 else 15)))
+    response.raise_for_status()
 
 
 def _midea_offers(term, products):
@@ -30,11 +53,12 @@ def _midea_targeted_catalog(term, timeout, expected):
         deadline = monotonic() + min(timeout, remaining_request_time() or timeout, 2.5)
 
         def read(path, params):
+            _check_capacity('midea', 'catalog')
             budget = deadline - monotonic()
             if budget <= 0:
                 raise TimeoutError('Tempo do catálogo complementar esgotado.')
             response = session.get(origin + path, params=params, timeout=budget)
-            response.raise_for_status()
+            _check_response(response, 'midea', 'catalog')
             return response.json()
 
         search = read('/api/intelligent-search/v1/product-search/', {
@@ -53,12 +77,15 @@ def _midea_targeted_catalog(term, timeout, expected):
 
 def catalog(store, term, timeout=12, *, first_page_only=False, supplemental_api=False):
     found=[];seen=set();start=0
-    with request_slot(store), pooled_curl_session(Session) as session:
+    with pooled_curl_session(Session) as session:
         while True:
-            remaining = remaining_request_time()
-            budget = (5, timeout) if remaining is None else min(timeout, remaining)
-            response=session.get(HOSTS[store]+'/api/catalog_system/pub/products/search',params={'ft':term,'_from':start,'_to':start+49},timeout=budget)
-            response.raise_for_status();rows=response.json()
+            with request_slot(store):
+                _check_capacity(store, 'catalog')
+                remaining = remaining_request_time()
+                budget = (5, timeout) if remaining is None else min(timeout, remaining)
+                response=session.get(HOSTS[store]+'/api/catalog_system/pub/products/search',params={'ft':term,'_from':start,'_to':start+49},timeout=budget)
+                _check_response(response, store, 'catalog')
+            rows=response.json()
             if not isinstance(rows,list):raise ValueError('Catálogo sem lista de produtos.')
             fresh=[row for row in rows if row.get('productId') not in seen]
             if not fresh:break
@@ -97,8 +124,8 @@ def catalog(store, term, timeout=12, *, first_page_only=False, supplemental_api=
     return found
 
 
-def catalog_offers(store, sku, products):
-    identity=ProductIdentity(sku=sku,model=sku)
+def catalog_offers(store, sku, products, *, identity=None):
+    identity=identity or ProductIdentity(sku=sku,model=sku)
     offers=[]
     for product in products:
         name=product.get('productName') or ''
@@ -116,17 +143,31 @@ def catalog_offers(store, sku, products):
                 cash=[row.get('TotalValuePlusInterestRate') or row.get('Value') for row in payments if row.get('NumberOfInstallments')==1]
                 cash=[float(value) for value in cash if isinstance(value,(int,float)) and value>0]
                 installment=max((row for row in payments if row.get('NumberOfInstallments',0)>1),key=lambda row:row.get('NumberOfInstallments',0),default={})
+                # The public catalog quotes one measurement unit. Checkout sells
+                # one multiple, e.g. five thermostats at R$41.90 for R$209.50.
+                multiplier = variant.get('unitMultiplier') or 1
+                if not isinstance(multiplier, (int, float)) or not math.isfinite(multiplier) or multiplier <= 0:
+                    multiplier = 1
+                name_parts = [name, str(variant.get('name') or '')]
+                if multiplier != 1:
+                    unit = variant.get('measurementUnit') or 'un'
+                    name_parts.append(f'(venda mínima em {unit}: {multiplier:g})')
+                cash_total = min(cash) if cash else price
+                if cash_total is not None:
+                    cash_total = round(cash_total * multiplier, 2)
+                term_total = number(installment.get('TotalValuePlusInterestRate'))
+                term_value = number(installment.get('Value'))
                 url=product.get('link') or HOSTS[store]+'/'+str(product.get('linkText') or '')+'/p'
                 if urlsplit(url).hostname != urlsplit(HOSTS[store]).hostname:continue
                 channel=(parse_qs(urlsplit(seller.get('addToCartLink') or '').query).get('sc') or ['1'])[0]
                 url=url.split('?')[0]+'?'+urlencode({'idsku':variant['itemId'],'seller_id':seller['sellerId'],'sc':channel})
-                offers.append(dict(sku=sku,name=' '.join(dict.fromkeys([name,str(variant.get('name') or '')])).strip(),
+                offers.append(dict(sku=sku,name=' '.join(dict.fromkeys(name_parts)).strip(),
                     brand=product.get('brand'),category=(product.get('categories') or ['Eletrodomésticos'])[0].strip('/'),
                     image_url=next((img.get('imageUrl') for img in variant.get('images') or []),None),
                     source=LABELS[store],store=seller.get('sellerName') or LABELS[store],seller=seller.get('sellerName') or LABELS[store],
-                    url=url,price=(min(cash) if cash else price) if available else None,cash_price=(min(cash) if cash else price) if available else None,
-                    installment_price=installment.get('TotalValuePlusInterestRate'),installment_count=installment.get('NumberOfInstallments'),
-                    installment_value=installment.get('Value'),availability='in_stock' if available else 'out_of_stock',
+                    url=url,price=cash_total if available else None,cash_price=cash_total if available else None,
+                    installment_price=round(term_total * multiplier, 2) if term_total else None,installment_count=installment.get('NumberOfInstallments'),
+                    installment_value=round(term_value * multiplier, 2) if term_value else None,availability='in_stock' if available else 'out_of_stock',
                     _vtex_sku=str(variant['itemId']),_vtex_seller=str(seller['sellerId']),_vtex_store=store,
                     _vtex_channel=channel,
                     fulfillment_type=None,fulfilled_by=None,fulfillment_evidence=None,
@@ -137,10 +178,12 @@ def catalog_offers(store, sku, products):
 def simulate(item, postal_code, timeout=12):
     store=item['_vtex_store']
     with request_slot(store), pooled_curl_session(Session) as session:
+        _check_capacity(store, 'checkout')
         response=session.post(HOSTS[store]+'/api/checkout/pub/orderForms/simulation',
             params={'sc':item.get('_vtex_channel') or '1'},
             json={'items':[{'id':item['_vtex_sku'],'quantity':1,'seller':item['_vtex_seller']}], 'postalCode':postal_code,'country':'BRA'},timeout=(5,timeout))
-        response.raise_for_status();data=response.json()
+        _check_response(response, store, 'checkout')
+    data=response.json()
     return simulation_shipping(data, postal_code, item['_vtex_sku'], item['_vtex_seller']), data
 
 
@@ -223,9 +266,9 @@ def quote_offer(item, postal_code, timeout=12):
     return clean
 
 
-def index_catalog_offers(store, sku, products):
+def index_catalog_offers(store, sku, products, *, identity=None):
     indexed = {}
-    for item in catalog_offers(store, sku, products):
+    for item in catalog_offers(store, sku, products, identity=identity):
         variants = indexed.setdefault((item['_vtex_sku'], item['_vtex_seller']), {})
         variants.setdefault(item['_vtex_channel'], item)
     return indexed
@@ -259,7 +302,7 @@ def collect_source(source, identity, postal_code, timeout=12, catalog_products=N
     channel = (params.get('sc') or [None])[0]
     if offer_index is None:
         products = catalog(source.store, identity.sku, timeout) if catalog_products is None else catalog_products
-        offer_index = index_catalog_offers(source.store, identity.sku, products)
+        offer_index = index_catalog_offers(source.store, identity.sku, products, identity=identity)
     variants = offer_index.get((sku_id, seller_id), {})
     selected = variants.get(channel or '1')
     if selected is None and channel is None and len(variants) == 1:

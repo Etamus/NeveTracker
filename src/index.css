@@ -5055,7 +5055,6 @@ body:has(dialog.dialog-backdrop:modal) { overflow: hidden; overscroll-behavior: 
   .integration-provider__head { align-items: flex-start; }
   .integration-modal-footer .button-primary { width: 100%; }
   .admin-directory-toolbar { grid-template-columns: 1fr; }
-  .admin-create-button { width: 100%; }
   .modal-workspace {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);

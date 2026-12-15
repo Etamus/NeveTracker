@@ -49,7 +49,7 @@ from services.scraper_service import (
 from services.analytics_export import build_analytics_workbook
 from services.offer_enrichment import normalize_postal_code
 from services.crawler_control import get_control, serialize_control, update_control
-from services.auth_service import FULL_ACCESS_ROLES, require_developer, require_operator, get_current_user, get_optional_current_user, user_role
+from services.auth_service import FULL_ACCESS_ROLES, MANAGEMENT_ROLES, require_developer, require_operator, get_current_user, get_optional_current_user, user_role
 from services.product_sources import HIDDEN_CURRENT_SOURCE_STATUSES, serialize_source
 from services.scrape_pagination import coverage_by_store
 from services.precise_extraction import run_precise_extraction
@@ -790,7 +790,7 @@ def _schedule_response(schedule):
 
 @product_router.get("/schedule")
 def get_extraction_schedule(
-    _actor: AuthUser = Depends(require_operator),
+    _actor: AuthUser = Depends(require_developer),
     db: Session = Depends(get_db),
 ):
     schedule = db.query(ExtractionSchedule).filter(ExtractionSchedule.id == 1).first()
@@ -805,7 +805,7 @@ def get_extraction_schedule(
 @product_router.put("/schedule")
 def update_extraction_schedule(
     payload: ExtractionScheduleRequest,
-    _actor: AuthUser = Depends(require_operator),
+    _actor: AuthUser = Depends(require_developer),
     db: Session = Depends(get_db),
 ):
     schedule = db.query(ExtractionSchedule).filter(ExtractionSchedule.id == 1).first()
@@ -830,7 +830,7 @@ def update_extraction_schedule(
 
 
 @product_router.put('/schedule/execution')
-def update_scheduled_execution(payload: SkuBatchRequest, _actor: AuthUser = Depends(require_operator), db: Session = Depends(get_db)):
+def update_scheduled_execution(payload: SkuBatchRequest, _actor: AuthUser = Depends(require_developer), db: Session = Depends(get_db)):
     schedule = db.get(ExtractionSchedule, 1)
     if schedule and schedule.owner_user_id == _actor.id and schedule.execution_filters_json is not None:
         schedule.execution_filters_json = payload.model_dump_json()
@@ -1384,7 +1384,7 @@ def resolve_job_access(job_id:str,store:str,action:str,_actor:AuthUser=Depends(r
 @product_router.post('/extraction-jobs/{job_id}/pause')
 def pause_extraction(job_id:str,_actor:AuthUser=Depends(require_operator)):
     from services.extraction_queue import set_extraction_paused
-    job=set_extraction_paused(job_id,_actor.id,True)
+    job=set_extraction_paused(job_id,_actor.id,True,can_manage_unowned=user_role(_actor) in FULL_ACCESS_ROLES)
     if not job:raise HTTPException(404,'Extração não encontrada.')
     return job
 
@@ -1392,7 +1392,7 @@ def pause_extraction(job_id:str,_actor:AuthUser=Depends(require_operator)):
 @product_router.post('/extraction-jobs/{job_id}/resume')
 def resume_extraction(job_id:str,_actor:AuthUser=Depends(require_operator)):
     from services.extraction_queue import set_extraction_paused
-    job=set_extraction_paused(job_id,_actor.id,False)
+    job=set_extraction_paused(job_id,_actor.id,False,can_manage_unowned=user_role(_actor) in FULL_ACCESS_ROLES)
     if not job:raise HTTPException(404,'Extração não encontrada.')
     return job
 
@@ -2071,9 +2071,11 @@ def navbar_lookup_batch(lookup_ids: list[int] = Body(max_length=MAX_JOB_SKUS), d
     return {'ready': True, **_combine_summaries(summaries, [item.sku for item in items], False)}
 
 
+@product_router.post("/search")
 @product_router.get("/search")
 def search_and_update(response: Response, q: str = Query(..., min_length=2, max_length=250), db: Session = Depends(get_db), actor=Depends(get_optional_current_user), postal_codes: Optional[list[str]] = Query(None), include_stores: bool = True):
     from services.extraction_queue import start_navbar_lookup_if_idle
+    from services.material_index import registered_material
 
     response.headers['Cache-Control'] = 'private, no-store'
     search_text = q.strip()
@@ -2081,20 +2083,19 @@ def search_and_update(response: Response, q: str = Query(..., min_length=2, max_
         raise HTTPException(422, 'Informe ao menos dois caracteres para pesquisar.')
     sku = _primary_sku(search_text)
     exact = search_text.upper()
-    if sku != exact and db.query(Product.id).filter(Product.sku == exact).first():
+    if sku != exact and registered_material(db, exact):
         sku = exact
     try:
         explicit = SkuBatchRequest(postal_codes=postal_codes if isinstance(postal_codes, list) else []).postal_codes
     except ValueError as exc:
         raise HTTPException(422, 'Informe CEPs válidos com oito dígitos.') from exc
     role = user_role(actor) if actor else None
-    preview_today = bool(role and role not in FULL_ACCESS_ROLES)
-    display_time = datetime.now(timezone.utc) if preview_today else None
+    display_time = datetime.now(timezone.utc) if role == 'governor' else None
     if sku:
         summary = _saved_sku_batch(db, [sku], explicit, include_stores, navbar=True, display_time=display_time)
     else:
         matching = _find_products(db, search_text, strict=True, postal_codes=explicit, original_only=True,
-                                  latest_search_day=preview_today)
+                                  latest_search_day=role in {'governor', 'viewer'})
         cached = _serialize_results([row for row in matching if not explicit or row[1].destination_zip in explicit],
                                     db, resolve_redirects=False)
         if display_time:
@@ -2104,7 +2105,8 @@ def search_and_update(response: Response, q: str = Query(..., min_length=2, max_
         if not include_stores:
             summary['stores'] = []
     lookup_id = None
-    if role in FULL_ACCESS_ROLES:
+    # Empty results for a selected CEP do not make an existing SKU a new material.
+    if role in MANAGEMENT_ROLES and not summary['results'] and not registered_material(db, sku):
         actor_id = actor.id
         db.rollback()
         lookup_id = start_navbar_lookup_if_idle(search_text, sku, explicit or ['01001000'], actor_id)

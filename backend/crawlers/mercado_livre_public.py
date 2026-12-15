@@ -167,7 +167,14 @@ def parse_search_html(html, base):
             item['price'] = None
         items.append(item)
     from services.mercado_livre_pages import initial_state
-    nordic=initial_state(html)
+    soup = html if isinstance(html, BeautifulSoup) else None
+    # Discovery has already parsed and checked this document. Only the
+    # application-state script needs its original script markup here.
+    if soup is not None:
+        script = soup.find('script', id='__NORDIC_RENDERING_CTX__')
+        nordic = initial_state(str(script)) if script else {}
+    else:
+        nordic = initial_state(html)
     if isinstance(nordic.get('results'),list) and nordic['results']:
         for node in nordic['results']:
             if isinstance(node,dict) and node.get('id')=='POLYCARD':add(_state_card(node,base))
@@ -177,7 +184,8 @@ def parse_search_html(html, base):
             next_url=candidate if (next_page.get('show') is True and next_page.get('url') and allowed_url(candidate)
                                   and urlparse(candidate).hostname==urlparse(base).hostname and candidate!=base) else None
             return items,next_url
-    soup = BeautifulSoup(html, 'html.parser')
+    if soup is None:
+        soup = BeautifulSoup(html, 'html.parser')
     for card in soup.select('li.ui-search-layout__item, div.poly-card'):
         link = card.select_one('a.poly-component__title[href], h2 a[href], a.ui-search-link[href]')
         url = _product_url(link.get('href'), base) if link else None
@@ -238,13 +246,12 @@ def _page_seller(soup):
     return None
 
 
-def _parse_product_html(html, url, source, identity, postal_code=None):
+def _parse_product_html(html, url, source, identity, postal_code=None, parsed_soup=None):
     from scrapy.http import HtmlResponse
     from crawlers.base import parse_product_response
     from crawlers.profiles import STORE_PROFILES
 
-    response = HtmlResponse(url=url, body=html.encode('utf-8'), encoding='utf-8')
-    soup = BeautifulSoup(html, 'html.parser')
+    soup = parsed_soup if parsed_soup is not None else BeautifulSoup(html, 'html.parser')
     title_node = soup.select_one('h1.ui-pdp-title, h1')
     page_title = title_node.get_text(' ', strip=True) if title_node else ''
     attributes = {row.select_one('th').get_text(' ', strip=True).lower(): row.select_one('td').get_text(' ', strip=True)
@@ -266,9 +273,16 @@ def _parse_product_html(html, url, source, identity, postal_code=None):
         return {'status': 'INVALID_MATCH', 'reason': page_match.reason, 'match': page_match}
     stock_notice = soup.select_one('.ui-pdp-stock-information, .ui-pdp-unavailable, .ui-pdp-message')
     unavailable = bool(re.search(r'sem estoque|esgotado|indispon[ií]vel|an[uú]ncio pausado', stock_notice.get_text(' ', strip=True) if stock_notice else '', re.I))
-    if page_match.accepted and unavailable and (_page_seller(soup) or source.seller):
-        seller = _page_seller(soup) or source.seller
-        item = {**page_candidate, 'sku': identity.sku, 'seller': seller, 'store': seller, 'source': 'Mercado Livre',
+    if page_match.accepted and unavailable:
+        seller = _page_seller(soup)
+        listing = _item_id(url)
+        if not seller and listing and listing == _item_id(source.url):
+            # A saved URL can have several historical seller aliases. The
+            # page confirms the listing's stockout but identifies no seller.
+            seller = 'Não informado'
+        if not seller:
+            return {'status': 'PARSER_ERROR', 'reason': 'Página sem estoque sem identificação do anúncio ou vendedor.'}
+        item = {**page_candidate, 'sku': identity.sku, 'seller': seller, 'store': seller, 'source': 'Mercado Livre', 'item_id': listing,
                 'price': None, 'cash_price': None, 'availability': 'out_of_stock', 'brand': attributes.get('marca') or identity.brand or 'Não informada',
                 'category': identity.name or identity.sku, 'image_url': None, 'captured_at': datetime.utcnow().isoformat(),
                 'match_confidence': page_match.confidence, 'match_method': page_match.method, 'discovery_source': 'mercado_livre_html'}
@@ -279,15 +293,15 @@ def _parse_product_html(html, url, source, identity, postal_code=None):
         dom_items, seen = [], set()
         for root in roots:
             seller = _page_seller(root)
-            price_root = root if root is not main else soup.select_one('.ui-pdp-container__top-wrapper, .ui-pdp-container__row--price, .ui-pdp-price')
-            # The main price is outside its buybox. Remove other sellers and
-            # recommendations before finding its primary price block.
             if root is main:
-                primary = BeautifulSoup(html, 'html.parser')
-                for extra in primary.select('.ui-pdp-other-sellers, .ui-pdp-other-sellers-item, .ui-pdp-recommendations'):
-                    extra.decompose()
-                price_root = primary
-            price = _money(price_root.select_one('.ui-pdp-price__second-line .andes-money-amount')) if price_root else None
+                # The primary price lives outside its buybox. Exclude secondary
+                # offers on the existing tree, including the newer offer picker.
+                amount = soup.select_one('.ui-pdp-price__second-line .andes-money-amount'
+                    ':not(:is(.ui-pdp-other-sellers,.ui-pdp-other-sellers-item,'
+                    '.ui-pdp-buy-box-offers__offer-list-item,.ui-pdp-recommendations) *)')
+            else:
+                amount = root.select_one('.ui-pdp-price__second-line .andes-money-amount')
+            price = _money(amount)
             item_input = root.select_one('input[name="item_id"], input[name="itemId"], input.andes-radio__input[value^="MLB"]')
             item_id = item_input.get('value') if item_input else None
             item_id = item_id or (re.search(r'MLB\d+', root.get('id') or '').group() if re.search(r'MLB\d+', root.get('id') or '') else None)
@@ -315,7 +329,7 @@ def _parse_product_html(html, url, source, identity, postal_code=None):
                     'declared_seller_offers': int(declared.group(1)) if declared else None,
                     'seller_coverage_limited': bool(declared and len(dom_items) < int(declared.group(1)))}
     primary = BeautifulSoup(html, 'html.parser')
-    for extra in primary.select('.ui-pdp-other-sellers, .ui-pdp-other-sellers-item, .ui-pdp-recommendations'):
+    for extra in primary.select('.ui-pdp-other-sellers, .ui-pdp-other-sellers-item, .ui-pdp-buy-box-offers__offer-list-item, .ui-pdp-recommendations'):
         extra.decompose()
     response = HtmlResponse(url=url, body=str(primary).encode('utf-8'), encoding='utf-8')
     parsed = parse_product_response(response, source, identity, STORE_PROFILES['mercado_livre'], postal_code)
@@ -336,21 +350,14 @@ def _parse_product_html(html, url, source, identity, postal_code=None):
                         'captured_at': datetime.utcnow().isoformat(), 'cash_price': candidate['price'],
                         'match_confidence': match.confidence, 'match_method': match.method}
                 return {'status': 'OK', 'item': item, 'items': [item], 'match': match}
-    title_node = soup.select_one('h1.ui-pdp-title, h1')
-    title = title_node.get_text(' ', strip=True) if title_node else ''
-    attributes = {}
-    for row in soup.select('.ui-pdp-specs__table__row, .ui-vpp-striped-specs__row'):
-        key, value = row.select_one('th'), row.select_one('td')
-        if key and value:
-            attributes[key.get_text(' ', strip=True).lower()] = value.get_text(' ', strip=True)
-    candidate = {'name': title, 'url': url, 'model': attributes.get('modelo'),
+    candidate = {'name': page_title, 'url': url, 'model': attributes.get('modelo'),
                  'brand': attributes.get('marca'), 'mpn': attributes.get('mpn'),
                  'ean': attributes.get('código universal de produto')}
     match = resolve_candidate(identity, candidate)
     if not match.accepted:
         return {'status': 'INVALID_MATCH', 'reason': match.reason, 'match': match}
-    seller = _page_seller(soup)
-    price_node = soup.select_one('.ui-pdp-price__second-line .andes-money-amount, .ui-pdp-price--size-large .andes-money-amount')
+    seller = _page_seller(primary)
+    price_node = primary.select_one('.ui-pdp-price__second-line .andes-money-amount, .ui-pdp-price--size-large .andes-money-amount')
     price = _money(price_node)
     if not seller or price is None:
         return {'status': 'PARSER_ERROR', 'reason': 'Pagina sem preco e vendedor individual publicados', 'match': match}
@@ -362,9 +369,9 @@ def _parse_product_html(html, url, source, identity, postal_code=None):
     return {'status': 'OK', 'item': item, 'items': [item], 'match': match}
 
 
-def parse_product_html(html, url, source, identity, postal_code=None):
+def parse_product_html(html, url, source, identity, postal_code=None, *, parsed_soup=None, state=None):
     from services.mercado_livre_pages import parse_primary
-    result = parse_primary(html,url,identity) or _parse_product_html(html, url, source, identity, postal_code)
+    result = parse_primary(html,url,identity,state=state) or _parse_product_html(html, url, source, identity, postal_code, parsed_soup)
     if len(result.get('items', [])) == 1:
         from services.fulfillment import fulfillment_details
         item = result['items'][0]
@@ -372,7 +379,7 @@ def parse_product_html(html, url, source, identity, postal_code=None):
     return result
 
 
-def collect_public_product(source, identity, postal_code=None, timeout=15, use_browser=False):
+def collect_public_product(source, identity, postal_code=None, timeout=15, use_browser=False, *, public_page=None):
     def complete(result, selected_url=None):
         expected=_item_id(selected_url or source.url)
         if expected and result.get('status')=='OK':
@@ -390,19 +397,20 @@ def collect_public_product(source, identity, postal_code=None, timeout=15, use_b
         return result
     def parse_page(page):
         return parse_product_html(page.content(), page.url, source, identity, postal_code)
-    fetched = fetch_public_html(source.url, timeout, use_browser, page_handler=parse_page)
+    fetched = public_page if public_page is not None and not use_browser else fetch_public_html(
+        source.url, timeout, use_browser, page_handler=parse_page)
     if fetched['status'] != 'OK' or 'items' in fetched:
         if fetched['status'] in {'LOGIN_REQUIRED', 'JS_REQUIRED', 'HTTP_ERROR'}:
             fetched = {**fetched, '_access_status': fetched['status'], 'status': 'BLOCKED'}
         return complete(fetched)
-    result = parse_product_html(fetched['html'], fetched['url'], source, identity, postal_code)
+    result = parse_product_html(fetched['html'], fetched['url'], source, identity, postal_code, state=fetched.get('_nordic_state'))
     if result.get('status') == 'INVALID_MATCH':
         from services.mercado_livre_pages import parse_primary, voltage_variant_url
         selected = voltage_variant_url(fetched['html'], fetched['url'], identity)
         if selected:
             candidate = fetch_public_html(selected, timeout)
             if candidate.get('status') == 'OK':
-                confirmed = parse_primary(candidate['html'], candidate['url'], identity)
+                confirmed = parse_primary(candidate['html'], candidate['url'], identity, state=candidate.get('_nordic_state'))
                 if confirmed and confirmed.get('status') == 'OK':
                     return complete(confirmed, selected_url=selected)
     return complete(result)

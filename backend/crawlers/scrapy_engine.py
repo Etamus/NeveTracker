@@ -11,6 +11,8 @@ import scrapy
 from scrapy.crawler import CrawlerRunner
 from scrapy.settings import Settings
 from twisted.internet import reactor
+from twisted.internet.threads import deferToThreadPool
+from twisted.python.threadpool import ThreadPool
 
 from crawlers.base import ProductPage, parse_product_response
 from crawlers.profiles import DEFAULT_PROFILE, STORE_PROFILES
@@ -21,6 +23,18 @@ from services.extraction_resources import ExtractionCancelled, check_cancelled
 CACHE_DIR = Path(__file__).resolve().parents[1] / ".scrapy-cache"
 _reactor_lock = threading.Lock()
 _reactor_thread = None
+_parser_pool = None
+
+
+def _parse_off_reactor(fn, response, ids):
+    # Called only on the reactor thread. Leave its shared DNS/transport pool
+    # available even when multiple large pages arrive across different spiders.
+    global _parser_pool
+    if _parser_pool is None:
+        _parser_pool = ThreadPool(minthreads=0, maxthreads=2, name="product-html")
+        _parser_pool.start()
+        reactor.addSystemEventTrigger("before", "shutdown", _parser_pool.stop)
+    return deferToThreadPool(reactor, _parser_pool, fn, response, ids)
 
 
 class ProductSourceSpider(scrapy.Spider):
@@ -34,9 +48,11 @@ class ProductSourceSpider(scrapy.Spider):
         self.stop_requested = stop_requested
 
     async def start(self):
+        from services.amazon_prices import amazon_product_url
         by_page = defaultdict(list)
         for source in self.sources.values():
-            by_page[source.url].append(source.id)
+            url = amazon_product_url(source.url) if source.store == 'amazon' else source.url
+            by_page[url].append(source.id)
         for url, source_ids in by_page.items():
             if self.stop_requested is not None and self.stop_requested.is_set():
                 return
@@ -60,13 +76,17 @@ class ProductSourceSpider(scrapy.Spider):
     def _parse_page(self, response, source_ids):
         page = ProductPage(response)
         for source_id in source_ids:
+            if self.stop_requested is not None and self.stop_requested.is_set():
+                return
             source = self.sources[source_id]
             try:
-                self.output[source_id] = parse_product_response(
+                result = parse_product_response(
                     response, source, self.identity, STORE_PROFILES.get(source.store, DEFAULT_PROFILE), page=page,
                 )
             except Exception as exc:
-                self.output[source_id] = {"status": "PARSER_ERROR", "reason": str(exc)}
+                result = {"status": "PARSER_ERROR", "reason": str(exc)}
+            if self.stop_requested is None or not self.stop_requested.is_set():
+                self.output[source_id] = result
 
     def parse_source(self, response, source_id):
         if self.stop_requested is not None and self.stop_requested.is_set():
@@ -84,6 +104,8 @@ class ProductSourceSpider(scrapy.Spider):
         if response.status != 200:
             self._record(ids, "PARSER_ERROR", f"HTTP {response.status}")
             return
+        if len(response.body) >= 128 * 1024:
+            return _parse_off_reactor(self._parse_page, response, ids)
         self._parse_page(response, ids)
 
     def recover_source(self, response, source_id):
@@ -91,7 +113,7 @@ class ProductSourceSpider(scrapy.Spider):
             return
         from scrapy.http import HtmlResponse
         ids = source_id if isinstance(source_id, list) else [source_id]
-        recovered = recover_public_html(SimpleNamespace(status_code=403), response.url,
+        recovered = recover_public_html(SimpleNamespace(status_code=403, headers=response.headers), response.url,
                                         self.crawler.settings.getfloat("DOWNLOAD_TIMEOUT", 15))
         if recovered.status_code != 200:
             self._record(ids, "BLOCKED", "HTTP 403; transporte compativel tambem indisponivel")
@@ -102,7 +124,7 @@ class ProductSourceSpider(scrapy.Spider):
         if is_public_storefront(recovered.url):
             for source_id in ids:
                 if self.sources[source_id].store == "magalu":
-                    for item in self.output[source_id].get("items", []):
+                    for item in self.output.get(source_id, {}).get("items", []):
                         item["discovery_source"] = "magalu_public_storefront"
 
     def parse_error(self, failure):
@@ -172,7 +194,8 @@ def _settings(per_domain, timeout):
 
 def collect_sources_with_scrapy(sources, identity, per_domain=2, timeout=15):
     check_cancelled()
-    sources = list(sources)
+    fields = ("id", "url", "store", "sku", "brand", "seller", "asin", "external_product_id", "shop_id", "item_id")
+    sources = [SimpleNamespace(**{key: getattr(source, key, None) for key in fields}) for source in sources]
     if not sources:
         return {}
     _ensure_reactor()

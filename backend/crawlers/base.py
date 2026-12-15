@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlparse
 from scrapy.http import HtmlResponse
 from bs4 import BeautifulSoup
 
+from services.amazon_prices import AMAZON_HOSTS, amazon_availability, amazon_installments, amazon_price
 from services.http_client import create_resilient_session, recover_public_html
 from services.offer_enrichment import enrich_offer
 from services.product_resolver import normalize_text, resolve_candidate
@@ -23,7 +24,7 @@ def _number(value, allow_zero=False):
 
 
 def _jsonld_nodes(response):
-    return product_nodes(response.text, response.url)
+    return product_nodes(response.text, response.url, tree=response.selector.root)
 
 
 def _typed_node(nodes, expected):
@@ -106,11 +107,30 @@ class ProductPage:
 
     @cached_property
     def soup(self):
-        return BeautifulSoup(self.response.text, "html.parser")
+        from services.offer_enrichment import LOJA_INTEGRADA_HOSTS
+        host = urlparse(self.response.url).hostname
+        parser = 'lxml' if host in LOJA_INTEGRADA_HOSTS or host in AMAZON_HOSTS else 'html.parser'
+        return BeautifulSoup(self.response.text, parser)
 
     @cached_property
     def payment_text(self):
+        if self.specialist_page:
+            from services.structured_products import PAYMENT_SCOPES, payment_scope_text
+            boxes = self.response.css(".produto div.principal .acoes-produto")
+            if len(boxes) > 1:
+                return ""
+            scope = boxes[0] if boxes else next((nodes[0] for css in PAYMENT_SCOPES
+                                                if (nodes := self.response.css(css))), None)
+            if scope is not None:
+                # Use the already parsed tree to find the purchase panel. Run the
+                # identical visibility/spacing rules on that small HTML fragment.
+                return payment_scope_text(BeautifulSoup(scope.get(), 'lxml'))
         return payment_text(self.soup)
+
+    @cached_property
+    def specialist_page(self):
+        return (urlparse(self.response.url).hostname or '').removeprefix('www.') in {
+            'goldservice.com.br', 'friolarpecas.com.br', 'dufrio.com.br', 'comclick.com.br'}
 
 
 def parse_product_response(response, source, identity, profile, postal_code=None, *, page=None):
@@ -124,12 +144,19 @@ def parse_product_response(response, source, identity, profile, postal_code=None
     page = page or ProductPage(response)
     nodes = page.nodes
     product, structured_match = select_product(nodes, identity)
-    from services.manufacturer_pages import selected_product
+    from services.manufacturer_pages import MANUFACTURER_STORES, selected_product
     hydrated = selected_product(response, source, identity, store_label)
     if hydrated:
         product = hydrated
         structured_match = resolve_candidate(identity, hydrated)
     offers = product_offers(product, nodes)
+    # Manufacturer landing pages can contain ItemList cards for both the part
+    # and multipacks. A card links to its own PDP and has no page-wide buy box.
+    card_url = urljoin(response.url, str(product.get("url") or ""))
+    listing_card = (source.store in MANUFACTURER_STORES and not hydrated
+                    and not urlparse(response.url).path.rstrip("/").endswith("/p")
+                    and urlparse(card_url).hostname == urlparse(response.url).hostname
+                    and urlparse(card_url).path.rstrip("/").endswith("/p"))
     if source.store == 'magalu':
         from services.magalu_public import embedded_seller_offers
         offers = embedded_seller_offers(response, identity) or offers
@@ -142,20 +169,36 @@ def parse_product_response(response, source, identity, profile, postal_code=None
         title_match = resolve_candidate(identity, {"name": title})
         if not title_match.accepted:
             return {"status": "INVALID_MATCH", "reason": "Metadados e titulo nao confirmam o produto pesquisado", "match": title_match}
-    page_price = _first(response, profile.get("price", ())) if not offers else None
-    page_seller = _first(response, profile.get("seller", ()))
-    page_availability = _availability(_first(response, profile.get("availability", ()))) if len(offers) <= 1 else None
+    amazon = source.store == 'amazon' and urlparse(response.url).hostname in AMAZON_HOSTS
+    page_price = None
+    if not offers and not listing_card:
+        if amazon:
+            page_price = amazon_price(page.soup, panel='product')
+        else:
+            page_price = _first(response, profile.get("price", ()))
+    page_seller = _first(response, profile.get("seller", ())) if not listing_card else None
+    page_availability = _availability(_first(response, profile.get("availability", ()))) if len(offers) <= 1 and not listing_card else None
     if aggregate_unavailable:
         page_availability = 'out_of_stock'
-    brand = _party_name(product.get("brand")) or source.brand or identity.brand
+    if amazon and len(offers) <= 1:
+        page_availability = amazon_availability(page.soup) or page_availability
+    brand = _party_name(product.get("brand"))
+    if not brand and source.store == "amazon":
+        byline = _first(response, ("#bylineInfo::text",)) or ""
+        label = re.fullmatch(r"(?:Marca:\s*|Visite a loja\s+)(.+)", byline, re.I)
+        if label:
+            brand = label.group(1).strip()
+    saved_brand = getattr(source, "brand", None)
+    if source.store not in MANUFACTURER_STORES and normalize_text(saved_brand) in {
+        normalize_text(store_label), normalize_text(source.store),
+    }:
+        saved_brand = None
+    brand = brand or saved_brand or identity.brand
     candidate = {
         **product_candidate(product),
         "name": title,
         "url": product.get("url") or (response.url if not product else ""),
         "brand": brand,
-        "ean": product.get("gtin13") or product.get("gtin"),
-        "mpn": product.get("mpn"),
-        "model": product.get("model"),
         "external_product_id": source.external_product_id,
         "asin": source.asin,
         "item_id": source.item_id,
@@ -178,7 +221,7 @@ def parse_product_response(response, source, identity, profile, postal_code=None
         "mpn": candidate["mpn"],
         "model": candidate["model"],
         "structured_sku": candidate.get("structured_sku"),
-        "brand": brand or store_label,
+        "brand": brand or (store_label if source.store in MANUFACTURER_STORES else "Não informado"),
         "category": identity.name or identity.sku,
         "source": store_label,
         "image_url": urljoin(response.url, str(image)) if image else None,
@@ -196,18 +239,27 @@ def parse_product_response(response, source, identity, profile, postal_code=None
                 continue
         price = _offer_price(offer) if offers else _number(page_price)
         availability = _availability(offer.get('availability')) or page_availability
-        if price is None and availability != 'out_of_stock':
-            continue
         explicit_seller = _party_name(offer.get("seller"))
         if len(offers) > 1 and not explicit_seller:
             continue
-        seller = explicit_seller or page_seller or source.seller or store_label
+        seller = explicit_seller or ("Não informado" if listing_card else page_seller or source.seller or store_label)
         if source.store == 'dufrio' and seller.casefold() == 'dufrio':
             seller = store_label
             if len(offers) <= 1 and availability != 'out_of_stock':
                 from services.structured_products import dufrio_cash_price
-                price = dufrio_cash_price(page.soup) or price
-        offer_url = urljoin(response.url, str(offer.get("url") or response.url))
+                expired = offer.get('priceValidUntil')
+                # The storefront can publish a live buy box alongside yesterday's
+                # structured price. Confirm both product and active purchase action.
+                if price is not None:
+                    price = dufrio_cash_price(page.soup) or price
+                elif (expired and offer_price({k:v for k,v in offer.items() if k != 'priceValidUntil'}) is not None
+                      and offer.get('url') == response.url
+                      and resolve_candidate(identity, {'name': _first(response, ('h1::text',))}).accepted
+                      and page.soup.select_one('main.view-product .hero-section__purchase button.purchase-actions__buy-button:not([disabled]):not([aria-disabled="true"])')):
+                    price = dufrio_cash_price(page.soup)
+        if price is None and availability != 'out_of_stock':
+            continue
+        offer_url = urljoin(response.url, str(offer.get("url") or (card_url if listing_card else response.url)))
         if source.store == 'electrolux' and offer.get('sku'):
             from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
             parts = urlsplit(offer_url)
@@ -230,23 +282,58 @@ def parse_product_response(response, source, identity, profile, postal_code=None
             "availability": availability,
             **_shipping(offer, postal_code),
         }
-        if len(offers) <= 1:
+        if amazon and postal_code:
+            # The response already supplied the available HTTP evidence for
+            # this destination. The browser shipping fallback remains eligible.
+            item['_http_logistics_attempted_zip'] = postal_code
+        if listing_card and not explicit_seller:
+            item['_seller_unknown'] = True
+        if len(offers) <= 1 and not listing_card and availability != 'out_of_stock':
+            if amazon:
+                installments = amazon_installments(page.soup, price, product=True)
+            else:
+                installments = _installments(page.payment_text, price)
             item.update({
-                key: value for key, value in _installments(page.payment_text, price).items()
+                key: value for key, value in installments.items()
                 if value is not None
             })
         item.update({key: offer[key] for key in ('cash_price', 'installment_price', 'payment_difference')
                      if offer.get(key) is not None})
-        if len(offers) <= 1:
-            from services.fulfillment import fulfillment_details
-            item.update(fulfillment_details(response.text, store_label, seller))
+        if availability == 'out_of_stock' and len(offers) <= 1 and not listing_card:
+            from services.offer_enrichment import LOJA_INTEGRADA_HOSTS
+            if urlparse(response.url).hostname in LOJA_INTEGRADA_HOSTS:
+                boxes = response.css('.produto div.principal .acoes-produto')
+                if (len(boxes) == 1 and 'indisponivel' in boxes[0].attrib.get('class', '').split()
+                        and 'R$' not in boxes[0].xpath('string(.)').get('')):
+                    # Historical markup may still quote a value under an explicit
+                    # notify-me-only buy box. Keep the confirmed stock observation.
+                    item.update(price=None, cash_price=None, installment_price=None, payment_difference=None)
+        if len(offers) <= 1 and not listing_card:
+            from services.fulfillment import DELIVERY_EVIDENCE_SELECTOR, fulfillment_details
+            fulfillment = (fulfillment_details(page.soup, store_label, seller)
+                           if not page.specialist_page or response.css(DELIVERY_EVIDENCE_SELECTOR) else {})
+            item.update(fulfillment)
         items.append(item)
     if not items:
         if page_availability == "out_of_stock" or offers and all(_availability(offer.get("availability")) == "out_of_stock" for offer in offers):
             return {"status": "OUT_OF_STOCK", "reason": "Produto explicitamente sem estoque e sem preco atual", "match": match}
         return {"status": "PARSER_ERROR", "reason": "PDP sem preco de oferta individual", "match": match}
-    if len(items) == 1 and len(response.text) <= 4_000_000:
+    if len(items) == 1 and not listing_card and len(response.text) <= 4_000_000:
         items[0]['_page_context'] = {'offer_url': items[0]['url'], 'page_url': response.url, 'html': response.text}
+        from services.offer_enrichment import LOJA_INTEGRADA_HOSTS
+        if (len(offers) <= 1 and items[0]['availability'] != 'out_of_stock'
+                and urlparse(response.url).hostname in LOJA_INTEGRADA_HOSTS):
+            # Shipping uses the page's product ID plus the requested CEP. Carry
+            # the immutable commercial input, without retaining a second DOM.
+            items[0]['_page_context']['commercial'] = {
+                'nodes': nodes, 'payment_text': page.payment_text, 'fulfillment': fulfillment,
+                'seller': items[0]['seller'], 'source': store_label,
+            }
+        elif amazon and len(offers) <= 1:
+            items[0]['_page_context']['commercial'] = {
+                'nodes': nodes, 'payment_text': '', 'fulfillment': fulfillment,
+                'seller': items[0]['seller'], 'source': store_label,
+            }
     return {"status": "OK", "item": items[0], "items": items, "match": match}
 
 

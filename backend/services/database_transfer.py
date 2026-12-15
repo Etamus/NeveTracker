@@ -11,8 +11,15 @@ from fastapi import HTTPException
 def snapshot(engine, destination):
     if engine.dialect.name != 'sqlite':
         raise HTTPException(400, 'A migração por arquivo exige o banco SQLite local.')
-    with engine.connect() as connection, closing(sqlite3.connect(str(destination))) as output:
-        connection.connection.driver_connection.backup(output, pages=1024)
+    source = Path(engine.url.database).resolve()
+    with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as input_db, closing(
+        sqlite3.connect(str(destination))
+    ) as output:
+        # Pin one WAL snapshot. Otherwise writes during a chunked backup can
+        # restart the copy repeatedly before the response sends its headers.
+        input_db.execute('BEGIN')
+        input_db.execute('SELECT name FROM sqlite_schema LIMIT 1').fetchone()
+        input_db.backup(output, pages=1024)
 
 
 def restore(engine, filename, backup_dir):
@@ -35,11 +42,14 @@ def restore(engine, filename, backup_dir):
                 raise ValueError('Selecione um banco completo exportado pelo NeveTracker.')
             columns = {}
             for table in tables:
+                if table == 'lead_time_quote_archive' and table not in source_tables:
+                    continue
                 # Only names from our own schema are interpolated, never SQL from the upload.
                 expected = [row[1] for row in target.execute(f'PRAGMA table_info("{table}")')]
                 actual = [row[1] for row in source.execute(f'PRAGMA table_info("{table}")')]
-                if table == 'crawler_control' and 'hardware_acceleration' not in actual:
-                    expected = [column for column in expected if column != 'hardware_acceleration']
+                if table == 'crawler_control':
+                    optional = {'hardware_acceleration', 'precise_parallel_pages'}
+                    expected = [column for column in expected if column in actual or column not in optional]
                 if set(actual) != set(expected):
                     raise ValueError('Versão do banco incompatível. Atualize o projeto nos dois computadores antes de migrar.')
                 columns[table] = expected
@@ -66,7 +76,7 @@ def restore(engine, filename, backup_dir):
                 for table in tables:
                     # Browser sessions are machine-specific. Users/passwords migrate,
                     # while bearer tokens must be issued again on the destination.
-                    if table == 'auth_sessions':
+                    if table == 'auth_sessions' or table not in columns:
                         continue
                     names = ','.join(f'"{column}"' for column in columns[table])
                     cursor = source.execute(f'SELECT {names} FROM "{table}"')

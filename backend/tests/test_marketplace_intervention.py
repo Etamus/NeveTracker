@@ -12,6 +12,17 @@ from services.marketplace_validation import evidence
 
 
 class MarketplaceInterventionTests(unittest.TestCase):
+    def test_access_flags_refresh_between_queue_scans(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'access.json'
+            path.write_text('{"status":"waiting"}', encoding='utf-8')
+            with access.access_read_batch():
+                self.assertEqual(access._read(path)['status'], 'waiting')
+                path.write_text('{"status":"verified"}', encoding='utf-8')
+                self.assertEqual(access._read(path)['status'], 'waiting')
+            with access.access_read_batch():
+                self.assertEqual(access._read(path)['status'], 'verified')
+
     def setUp(self):
         self.folder=TemporaryDirectory();self.addCleanup(self.folder.cleanup)
         self.root=Path(self.folder.name)
@@ -91,6 +102,31 @@ class MarketplaceInterventionTests(unittest.TestCase):
             state['url']='https://login.mercadolivre.com.br/login';state['cards']=0
             self.assertFalse(evidence('mercado_livre',page,'BLF61AR',since=now.isoformat()))
 
+    def test_shopee_product_checkpoint_requires_fresh_visible_matching_listing(self):
+        import json
+        from services.marketplace_validation import evidence
+        from datetime import datetime,timezone
+        page=MagicMock()
+        required='https://shopee.com.br/product/123/456'
+        now=datetime.now(timezone.utc)
+        state={'url':'https://shopee.com.br/Sensor-i.123.456','title':'Sensor W10531315',
+               'observed':now.timestamp()*1000+1,'commercial':True,'blocked':False}
+        for changes,expected in [({},True),({'blocked':True},False),({'commercial':False},False),
+                                 ({'observed':0},False),({'url':required+'7'},False),
+                                 ({'url':'https://shopee.com.br/search?keyword=W10531315'},False)]:
+            page.call.return_value={'result':{'value':json.dumps({**state,**changes})}}
+            self.assertEqual(evidence('shopee',page,'W10531315',required,now.isoformat()),expected)
+
+    def test_shopee_descriptive_search_verifies_the_pending_page(self):
+        url = 'https://shopee.com.br/search?keyword=Sensor+W10531315&page=3'
+        state = {'url':url,'current':'4','result_term':'Sensor W10531315','rows':[]}
+        with patch('services.shopee_live_search.read_state',return_value=state):
+            self.assertTrue(evidence('shopee',MagicMock(),'W10531315',url))
+            state['current']='3'
+            self.assertFalse(evidence('shopee',MagicMock(),'W10531315',url))
+            state.update(current='4',url='https://shopee.com.br/search?keyword=W10531315')
+            self.assertFalse(evidence('shopee',MagicMock(),'W10531315',url))
+
     def test_active_search_tab_preserves_user_tab_and_uses_normal_search_instead_of_new_navigation(self):
         from services.shopee_live_search import search_tab
         page=MagicMock()
@@ -122,6 +158,18 @@ class MarketplaceInterventionTests(unittest.TestCase):
         self.assertEqual(verified.call_count,2);release.assert_called_once_with('shopee','user-tab')
         self.assertEqual(status.call_args.args[1],'connected');slot.release.assert_called_once()
         self.assertFalse(any(call.args[0] in {'Target.closeTarget','Browser.close','Runtime.enable'} for call in browser.call.call_args_list+page.call.call_args_list))
+
+    def test_already_verified_checkpoint_releases_without_opening_another_window(self):
+        from services.marketplace_validation import validate_account
+        url = 'https://shopee.com.br/search?keyword=W10531315&page=2'
+        request = access.require_access('shopee', 'W10531315', 'Verificação', url)
+        with patch.object(sessions, 'browser_endpoint', return_value='local'), patch(
+                'services.marketplace_validation._verified_other_tab', return_value='current-tab') as probe, patch.object(
+                sessions, 'set_status'), patch.object(sessions, 'launch_account_browser') as launch:
+            validate_account('shopee')
+        probe.assert_called_once_with('local', None, 'shopee', 'W10531315', url, request['requested_at'])
+        launch.assert_not_called()
+        self.assertFalse(access.pending('shopee'))
 
     def test_validation_finds_a_new_store_tab_opened_by_the_user(self):
         from services.marketplace_validation import _verified_other_tab

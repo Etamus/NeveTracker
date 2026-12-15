@@ -4,24 +4,38 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from urllib.parse import urlparse
 
 
 IDENTIFIER_FIELDS = ("ean", "mpn", "model", "sku")
+# Manufacturer's parts catalog identifies the replacement cartridge by both codes.
+# https://www.consul.com.br/pecas-de-reposicao/para-beber/pecas-de-purificador/refil
+MANUFACTURER_MODELS = {'W11199342': 'CIX06AX'}
 GENERIC_TOKENS = {
     "a", "as", "com", "da", "das", "de", "do", "dos", "e", "em", "para",
     "peca", "produto", "unidade", "original", "novo",
 }
 SPARE_PART_HEADING = r'^(?:\d+\s+)?(?:kit|jogo|conjunto|pecas?|capa|refil|puxador|gaveta|prateleira|placa|sensor|motor|filtro|suporte|bandeja|compressor|resistencia|borracha|gaxeta|rotor|impeller|impelidor|cabo|vara|vareta|botao|queimador|pe|pes|bocal|condensador|rodizio|protetor|grade|dobradica|termostato|tampa|porta|dispenser|vedacao|anel|trava|rede|chicote|atuador|suspensao|agitador|painel)\b'
+SERVICE_PART_HEADING = re.compile(r'^(?:controle eletronico|modulo eletronico|forma de gelo|trempe|interruptor|recipiente evaporador)\b')
 
 
 def normalize_text(value):
-    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    text = str(value or "")
+    return _normalized_short(text) if len(text) <= 512 else _normalized_text(text)
+
+
+def _normalized_text(text):
+    normalized = unicodedata.normalize("NFKD", text)
     ascii_text = normalized.encode("ascii", "ignore").decode("ascii").lower()
     return " ".join(
         "brastemp" if token == "brastem" else token
         for token in re.findall(r"[a-z0-9]+", ascii_text)
     )
+
+
+# Cache only short identity strings. Prices, destinations and seller data are never cached here.
+_normalized_short = lru_cache(maxsize=4096)(_normalized_text)
 
 
 def canonical_brand(value):
@@ -35,7 +49,11 @@ def _voltage_options(value):
 
 def appliance_kind(value):
     text=normalize_text(value)
-    if re.match(SPARE_PART_HEADING,text):return None
+    if re.match(SPARE_PART_HEADING,text) or SERVICE_PART_HEADING.match(text):
+        return None
+    # “Para geladeira” describes use, independently of how the merchant
+    # names the component. Only the product before the qualifier sets its class.
+    text = re.split(r'\b(?:para|compativel com|aplicacao)\b', text, maxsplit=1)[0]
     found=[]
     for kind,pattern in (
         ('dishwasher',r'\blava loucas?\b'),
@@ -66,9 +84,13 @@ def appliance_match_error(identity, candidate):
             ('beer_cooler',r'(?:CZD|MDRX)\d+[A-Z0-9]*'),
         ):
             if re.fullmatch(pattern,code):expected=kind;break
-    if not expected:return None
     raw_title = candidate.get('name') or candidate.get('title') or ''
     title = normalize_text(raw_title)
+    if not expected:
+        if (re.match(r'^(?:geladeira|refrigerador|lavadora|fogao|freezer)\b', title)
+                and SERVICE_PART_HEADING.match(normalize_text(identity.name))):
+            return 'Eletrodoméstico completo anunciado para um código de peça.'
+        return None
     if title.startswith("combo ") and not normalize_text(identity.name).startswith("combo "):
         models = set(re.findall(r"\b[a-z]{2,4}\d{2}[a-z][a-z0-9]*\b", title))
         extra_appliance = re.search(r"\b(?:e|mais) (?:adega|geladeira|lavadora|lava loucas|fogao|freezer)\b",
@@ -85,7 +107,7 @@ def appliance_match_error(identity, candidate):
 
 
 def normalize_identifier(value):
-    return "".join(re.findall(r"[a-z0-9]+", normalize_text(value)))
+    return normalize_text(value).replace(" ", "")
 
 
 def normalized_tokens(value):
@@ -107,7 +129,8 @@ class ProductIdentity:
 
     @property
     def search_terms(self):
-        values = (self.ean, self.mpn, self.model, self.sku, self.name)
+        model_alias = MANUFACTURER_MODELS.get(self.sku) if normalize_text(self.brand) == 'consul' else None
+        values = (self.ean, self.mpn, self.model, self.sku, model_alias, self.name)
         return tuple(dict.fromkeys(str(value).strip() for value in values if value))
 
 
@@ -138,7 +161,7 @@ def _identifier_in_text(identifier, *values):
     if expected == 'mdrt611evk46' and _identifier_in_text('MD-RT611EVK463', *values):
         return True
     for value in values:
-        tokens = re.findall(r"[a-z0-9]+", normalize_text(value))
+        tokens = normalize_text(value).split()
         for start in range(len(tokens)):
             combined = ""
             for token in tokens[start:]:
@@ -152,11 +175,18 @@ def _identifier_in_text(identifier, *values):
 
 def _pack_quantity(name):
     text = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode().lower()
-    patterns = (r"\bkit\s+(?:com\s+|de\s+)?(\d+)\b(?![.,]\d)", r"\b(\d+)\s*(?:unidades|unidade|un|pecas|sensores)\b")
+    patterns = (
+        r"\bkit\s+(?:com\s+|de\s+)?(\d+)\b(?![.,]\d)",
+        r"\bcombo\s+(?:com\s+|de\s+)?(\d+)\s+(?:filtros|refis|unidades|pecas|sensores)\b",
+        r"\b(\d+)\s*(?:unidades|unidade|un|pecas|sensores)\b",
+        r"\bcj_[a-z0-9]+_(\d+)\b",
+    )
     for pattern in patterns:
         match = re.search(pattern, text)
         if match and 1 < int(match.group(1)) <= 1000:
             return int(match.group(1))
+    if re.search(r'\(\s*par\s*\)|\bpar de (?:filtros|refis|sensores|pecas)\b', text):
+        return 2
     return 1
 
 
@@ -225,9 +255,29 @@ def resolve_candidate(identity: ProductIdentity, candidate) -> MatchResult:
     appliance_heading = re.match(r'^(?:geladeira|refrigerador|lavadora|maquina|lava roupa)\b', heading)
     if appliance_model and not appliance_heading and _component(searchable) in {'placa', 'sensor', 'cabo', 'motor', 'filtro', 'gaveta', 'tampa', 'resistencia', 'termostato', 'agitador', 'suspensao', 'correia', 'rolamento', 'valvula'}:
         return MatchResult(False, 0.0, 'invalid_match', 'Peca de reposicao nao corresponde ao eletrodomestico')
-    if _pack_quantity(searchable) != _pack_quantity(identity.name):
+    if re.fullmatch(r'W\d{8}', identity.sku,re.I):
+        # A CJ commercial reference describes a distinct package, e.g.
+        # CJ-W10866791_2GN. The contained part number cannot identify the pack.
+        bundle = r'CJ[-_]' + re.escape(identity.sku) + r'[-_]\d+[A-Z0-9]*'
+        if (re.fullmatch(bundle, _candidate_value(candidate, 'model'), re.I)
+                or re.fullmatch(bundle, _candidate_value(candidate, 'structured_sku'), re.I)
+                or re.search(r'\b'+bundle+r'\s*$',searchable.strip(),re.I)):
+            return MatchResult(False, 0.0, 'invalid_match', 'Referência comercial do conjunto diferente da peça')
+    if _pack_quantity(searchable) != _pack_quantity(identity.name or identity.sku):
         return MatchResult(False, 0.0, "invalid_match", "Quantidade do kit diferente da unidade pesquisada")
     expected_component, observed_component = _component(identity.name), _component(searchable)
+    if expected_component and re.fullmatch(r'W\d{8}', identity.sku, re.I):
+        # Washer and dishwasher are distinct host appliances. An exact string
+        # alone cannot reconcile explicitly contradictory applications.
+        def laundry_uses(text):
+            return {kind for kind, pattern in (('dishwasher', r'\blava loucas?\b'),
+                                                ('washer', r'\blavadoras?\b|\bmaquina de lavar roupa'))
+                    if re.search(pattern, text)}
+        expected_uses = laundry_uses(normalize_text(identity.name))
+        if expected_uses:
+            observed_uses = laundry_uses(heading)
+            if observed_uses and expected_uses.isdisjoint(observed_uses):
+                return MatchResult(False, 0.0, "invalid_match", "Aplicação declarada da peça diverge do cadastro")
     if not appliance_kind(identity.name) and expected_component and observed_component and expected_component != observed_component:
         return MatchResult(False, 0.0, "invalid_match", "Componente anunciado diferente da peca pesquisada")
     url_path = urlparse(str(candidate.get("url") or "")).path
@@ -238,9 +288,18 @@ def resolve_candidate(identity: ProductIdentity, candidate) -> MatchResult:
         return MatchResult(False, 0.0, "invalid_match", "Tensão diferente da especificação pesquisada")
 
     identity_fields = IDENTIFIER_FIELDS[:2] if appliance_variant(identity.sku) else IDENTIFIER_FIELDS[:3]
+    manufacturer_model = MANUFACTURER_MODELS.get(identity.sku)
+    alias_match = bool(manufacturer_model and _identifier_in_text(manufacturer_model, searchable)
+                       and re.match(r'^(?:refil|filtro)\b', heading)
+                       and (normalize_text(candidate.get('brand')) == 'consul'
+                            or re.search(r'\b(?:refil|filtro) (?:original )?consul\b', heading))
+                       and not re.search(r'\b(?:compativel|similar|paralelo|generico|universal)\b', heading)
+                       and normalize_text(candidate.get('brand')) in {'', 'consul'})
     for field in identity_fields:
         expected = normalize_identifier(getattr(identity, field))
         observed = _candidate_value(candidate, field)
+        if field == 'model' and alias_match and normalize_identifier(observed) == normalize_identifier(manufacturer_model):
+            continue
         if expected and observed and not _identifier_in_text(expected, observed):
             return MatchResult(False, 0.0, "invalid_match", f"{field.upper()} divergente")
 
@@ -256,6 +315,8 @@ def resolve_candidate(identity: ProductIdentity, candidate) -> MatchResult:
     expected_sku = normalize_identifier(identity.sku)
     if expected_sku and normalize_identifier(_candidate_value(candidate, "structured_sku")) == expected_sku:
         return MatchResult(True, 0.98, "sku_exact", "SKU estruturado exato")
+    if alias_match and normalize_identifier(identity.model) in {'', expected_sku, normalize_identifier(manufacturer_model)}:
+        return MatchResult(True, 0.95, 'manufacturer_model', 'Modelo equivalente publicado pela Consul')
 
     model = normalize_identifier(identity.model or identity.sku)
     distinct_model = bool(model and model != expected_sku)

@@ -1,4 +1,4 @@
-import { ChevronDown, CircleX, Download, Minus } from "lucide-react";
+import { ChevronDown, CircleX, Download, Minus, Pause, Play } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useState } from "react";
 import type { ExtractionJob } from "../models/product.model";
@@ -16,9 +16,10 @@ function retryMessage(value?: string) {
     : "aguardando nova tentativa";
 }
 
-export default function ExtractionProgressToast({ job, title, startedAt, currentUserId, canCancel, cancelPending, cancelError, connectionLost, accessBusy, accessMessage, onCancel, onResolveAccess }: {
+export default function ExtractionProgressToast({ job, title, startedAt, currentUserId, canCancel, cancelPending, cancelError, canPause, pausePending, pauseError, connectionLost, accessBusy, accessMessage, onCancel, onTogglePause, onResolveAccess }: {
   job: ExtractionJob; title: string; startedAt: number; currentUserId?: number; canCancel: boolean; connectionLost: boolean;
   cancelPending: boolean; cancelError?: string;
+  canPause: boolean; pausePending: boolean; pauseError?: string; onTogglePause: () => void;
   accessBusy: string | null; accessMessage: string; onCancel: () => void;
   onResolveAccess: (store: "shopee" | "mercado_livre", action: "open" | "confirm") => void;
 }) {
@@ -29,6 +30,8 @@ export default function ExtractionProgressToast({ job, title, startedAt, current
     ? job.work_progress_percent ?? job.progress_percent : job.progress_percent));
   const percentage = `${percentFormat.format(progress)}%`;
   const owner = job.owner_user_id === currentUserId;
+  const paused = job.status === "paused";
+  const pauseLabel = paused ? "Retomar extração" : "Pausar extração";
   if (minimized) return <button type="button" className="icon-only-button extraction-job-mini" onClick={() => setMinimized(false)} aria-label="Restaurar andamento da extração" data-tooltip={`${title} · ${percentage}`}>
     <svg viewBox="0 0 44 44" role="progressbar" aria-label="Progresso da extração" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
       <circle cx="22" cy="22" r="19" className="extraction-job-mini__track" />
@@ -43,11 +46,17 @@ export default function ExtractionProgressToast({ job, title, startedAt, current
         <small>{job.observed_skus == null ? "Consultando resultados gravados…" :
           `${job.observed_skus} de ${job.total_skus} ${job.total_skus === 1 ? "SKU atualizado" : "SKUs atualizados"}`}</small>
         <ExtractionElapsedTime startedAt={startedAt} />
-        <small>{estimate}</small>
+        {!paused && <small>{estimate}</small>}
       </span>
       <div className="extraction-job-card__actions">
         <button type="button" className="icon-only-button button-quiet" data-tooltip="Minimizar" aria-label="Minimizar andamento da extração" onClick={() => setMinimized(true)}><Minus size={17} /></button>
-        {canCancel && !connectionLost && !job.cancel_requested && <button type="button" className="icon-only-button button-quiet" disabled={cancelPending} onClick={onCancel} data-tooltip="Cancelar extração" aria-label="Cancelar extração"><CircleX size={18} /></button>}
+        {canPause && !connectionLost && !job.cancel_requested && (
+          <button type="button" className="icon-only-button button-quiet" disabled={pausePending || cancelPending}
+            onClick={onTogglePause} data-tooltip={pauseLabel} aria-label={pauseLabel}>
+            {pausePending ? <OrbitingSpheres size={16} /> : paused ? <Play size={17} /> : <Pause size={17} />}
+          </button>
+        )}
+        {canCancel && !connectionLost && !job.cancel_requested && <button type="button" className="icon-only-button button-quiet" disabled={cancelPending || pausePending} onClick={onCancel} data-tooltip="Cancelar extração" aria-label="Cancelar extração"><CircleX size={18} /></button>}
       </div>
     </div>
     <div className="extraction-job-progress" role="progressbar" aria-label="Progresso da extração" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>
@@ -55,7 +64,8 @@ export default function ExtractionProgressToast({ job, title, startedAt, current
       job.cancel_requested ? "Cancelamento solicitado. Aguardando o encerramento das tarefas em andamento." :
       cancelPending ? "Solicitando cancelamento..." : job.message || "Preparando coleta"}</p>
     {cancelError && !job.cancel_requested && <p className="auth-error" role="alert">{cancelError}</p>}
-    {!job.cancel_requested && !!job.waiting_access?.length && <div className="extraction-job-access">{job.waiting_access.map(access => <div key={access.store}>
+    {pauseError && !job.cancel_requested && <p className="auth-error" role="alert">{pauseError}</p>}
+    {!paused && !job.cancel_requested && !!job.waiting_access?.length && <div className="extraction-job-access">{job.waiting_access.map(access => <div key={access.store}>
       <span>{access.store === "shopee" ? "Shopee" : "Mercado Livre"}{access.sku ? ` · ${access.sku}` : ""}: {access.status === "ready" ? "retomando pendências" : access.status === "retrying" ? retryMessage(access.retry_at) : "a loja solicitou verificação de acesso"}.</span>
       {access.status === "waiting" && owner && <div className="extraction-job-access__actions"><button type="button" className="button-secondary" disabled={accessBusy === access.store} onClick={() => onResolveAccess(access.store, "open")}>Abrir loja</button><button type="button" className="button-secondary" disabled={accessBusy === access.store} onClick={() => onResolveAccess(access.store, "confirm")}>Já corrigi</button></div>}
     </div>)}{accessMessage && <span role="status">{accessMessage}</span>}</div>}

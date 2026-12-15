@@ -138,6 +138,11 @@ def comparison_workbook(result):
     for row in result['groups']:
         append(sheet, [row['label'], row['skus'], row['sellers'], row['offers'], row['available'], row['minimum'], row['average'], _excel_datetime(row['last_update'])])
     common = book.create_sheet('Por SKU')
+    if result['items'] and 'left_sku' in result['items'][0]:
+        row = result['items'][0]
+        append(common, ['SKU A', result['groups'][0]['label'], 'SKU B', result['groups'][1]['label'], 'Diferença B − A'])
+        append(common, [row['left_sku'], row['left'], row['right_sku'], row['right'], row['difference']])
+        return finish(book)
     append(common, ['SKU', result['groups'][0]['label'], result['groups'][1]['label'], 'Diferença B − A'])
     for row in result['items']:
         append(common, [row['sku'], row['left'], row['right'], row['difference']])

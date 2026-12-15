@@ -1,0 +1,557 @@
+{
+  "date": "2026-12-02",
+  "stores": [
+    "consul",
+    "brastemp"
+  ],
+  "baseline": "neve-confirm-3618c9eba1db4883818daa032d6fd416/backend",
+  "queue": true,
+  "sqlite": "isolated",
+  "benchmarks": {
+    "replay_quick": {
+      "before": [
+        {
+          "seconds": 13.109,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 526,
+          "offer_digest": "09513bdf45e85382474252e3cdcfe918034f8b2edc1924252e3b1424297e2845"
+        },
+        {
+          "seconds": 17.0015,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 526,
+          "offer_digest": "09513bdf45e85382474252e3cdcfe918034f8b2edc1924252e3b1424297e2845"
+        }
+      ],
+      "after": [
+        {
+          "seconds": 12.9903,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 526,
+          "offer_digest": "09513bdf45e85382474252e3cdcfe918034f8b2edc1924252e3b1424297e2845"
+        },
+        {
+          "seconds": 15.8808,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 526,
+          "offer_digest": "09513bdf45e85382474252e3cdcfe918034f8b2edc1924252e3b1424297e2845"
+        }
+      ],
+      "equal_offers": true
+    },
+    "replay_precise": {
+      "before": [
+        {
+          "seconds": 26.9441,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        },
+        {
+          "seconds": 24.7328,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        }
+      ],
+      "after": [
+        {
+          "seconds": 23.8078,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        },
+        {
+          "seconds": 23.9513,
+          "skus": 263,
+          "completed": 263,
+          "offers": 220,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        }
+      ],
+      "equal_offers": true
+    },
+    "live_quick": {
+      "before": [
+        {
+          "seconds": 4.0128,
+          "skus": 16,
+          "completed": 16,
+          "offers": 12,
+          "http": 32,
+          "offer_digest": "f400a44ecdca67d511078c7c0f63c68df8c8bce95db84c04902b4c396663befd"
+        },
+        {
+          "seconds": 1.2818,
+          "skus": 16,
+          "completed": 16,
+          "offers": 12,
+          "http": 32,
+          "offer_digest": "f400a44ecdca67d511078c7c0f63c68df8c8bce95db84c04902b4c396663befd"
+        }
+      ],
+      "after": [
+        {
+          "seconds": 1.2377,
+          "skus": 16,
+          "completed": 16,
+          "offers": 12,
+          "http": 32,
+          "offer_digest": "f400a44ecdca67d511078c7c0f63c68df8c8bce95db84c04902b4c396663befd"
+        },
+        {
+          "seconds": 1.2799,
+          "skus": 16,
+          "completed": 16,
+          "offers": 12,
+          "http": 32,
+          "offer_digest": "f400a44ecdca67d511078c7c0f63c68df8c8bce95db84c04902b4c396663befd"
+        }
+      ],
+      "equal_offers": true
+    },
+    "live_precise_accelerated": {
+      "before": [
+        {
+          "seconds": 2.2751,
+          "skus": 16,
+          "offers": 12,
+          "http": 44,
+          "offer_digest": "7941545261c4b7be385e3fc63a1d45352d3261a32fbacbbc3acb5ee93946fce6"
+        },
+        {
+          "seconds": 2.8926,
+          "skus": 16,
+          "offers": 12,
+          "http": 44,
+          "offer_digest": "7941545261c4b7be385e3fc63a1d45352d3261a32fbacbbc3acb5ee93946fce6"
+        }
+      ],
+      "after": [
+        {
+          "seconds": 2.6323,
+          "skus": 16,
+          "offers": 12,
+          "http": 44,
+          "offer_digest": "7941545261c4b7be385e3fc63a1d45352d3261a32fbacbbc3acb5ee93946fce6"
+        },
+        {
+          "seconds": 2.3734,
+          "skus": 16,
+          "offers": 12,
+          "http": 44,
+          "offer_digest": "7941545261c4b7be385e3fc63a1d45352d3261a32fbacbbc3acb5ee93946fce6"
+        }
+      ],
+      "equal_offers": true
+    },
+    "replay_precise_accelerated": {
+      "before": [
+        {
+          "seconds": 31.7174,
+          "skus": 263,
+          "offers": 220,
+          "completed": 263,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        },
+        {
+          "seconds": 31.2569,
+          "skus": 263,
+          "offers": 220,
+          "completed": 263,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        }
+      ],
+      "after": [
+        {
+          "seconds": 31.0118,
+          "skus": 263,
+          "offers": 220,
+          "completed": 263,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        },
+        {
+          "seconds": 31.2701,
+          "skus": 263,
+          "offers": 220,
+          "completed": 263,
+          "http": 702,
+          "offer_digest": "8645ca673f5313dd2f77b131ec7a4f3675434d2b4e5ca4dc99bceff3fbe340bc"
+        }
+      ],
+      "equal_offers": true
+    }
+  },
+  "shopee": {
+    "sku": "W10531315",
+    "postal_code": "01001000",
+    "seconds": 46.16861429999699,
+    "queue_state": "waiting_access",
+    "waiting": {
+      "shopee": true
+    },
+    "observations": 1,
+    "after_verified_access": {
+      "seconds": 612.1606122000085,
+      "queue_state": "completed_with_errors",
+      "source_count": 91,
+      "status": {
+        "shopee:ok": 87,
+        "shopee:parser_error": 3,
+        "shopee:invalid_match": 1
+      },
+      "waiting": {
+        "shopee": false
+      },
+      "search_cursors": [
+        {
+          "store": "shopee",
+          "kind": "indexed_search",
+          "term": "bing",
+          "completed": false,
+          "status": "SEARCH_MISMATCH",
+          "next": "https://www.bing.com/search?q=%22W10531315%22+site%3Ashopee.com.br",
+          "reason": "Buscador nao retornou anuncios do dominio solicitado"
+        },
+        {
+          "store": "shopee",
+          "kind": "indexed_search",
+          "term": "duckduckgo",
+          "completed": true,
+          "status": "OK",
+          "next": "https://html.duckduckgo.com/html/?q=%22W10531315%22+site%3Ashopee.com.br",
+          "reason": null
+        },
+        {
+          "store": "shopee",
+          "kind": "search",
+          "term": "Kit Sensor de Temperatura para Geladeira - W10531315 W10531315",
+          "completed": false,
+          "status": "PARSER_ERROR",
+          "next": "https://shopee.com.br/search?keyword=Kit+Sensor+de+Temperatura+para+Geladeira+-+W10531315+W10531315",
+          "reason": "Busca sem cards nem mensagem de resultado vazio; navegador: A página não liberou resultados verificáveis."
+        },
+        {
+          "store": "shopee",
+          "kind": "search",
+          "term": "Sensor Temperatura 2,7k Whirlpool W10531315 Original, Bivolt",
+          "completed": true,
+          "status": "PARSER_ERROR",
+          "next": "https://shopee.com.br/search?keyword=Sensor+Temperatura+2%2C7k+Whirlpool+W10531315+Original%2C+Bivolt",
+          "reason": "Busca sem cards nem mensagem de resultado vazio"
+        },
+        {
+          "store": "shopee",
+          "kind": "search",
+          "term": "W10531315",
+          "completed": true,
+          "status": "OK_BROWSER",
+          "next": "https://shopee.com.br/search?keyword=W10531315",
+          "reason": null
+        }
+      ],
+      "observations": 43,
+      "sellers": 36,
+      "with_shipping_and_eta": 43
+    }
+  },
+  "prior_audit_protocol_quick": {
+    "exact-baseline-old1": {
+      "seconds": 5.5649,
+      "fresh": 17,
+      "requests": {
+        "curl": 32
+      },
+      "limits": 1
+    },
+    "exact-baseline-old2": {
+      "seconds": 2.3474,
+      "fresh": 13,
+      "requests": {
+        "curl": 32
+      },
+      "limits": 5
+    },
+    "exact-current1": {
+      "seconds": 3.117,
+      "fresh": 14,
+      "requests": {
+        "curl": 32
+      },
+      "limits": 0
+    },
+    "exact-current2": {
+      "seconds": 3.0183,
+      "fresh": 14,
+      "requests": {
+        "curl": 32
+      },
+      "limits": 0
+    },
+    "quality": "Baseline included two- and three-unit kits as single units for W10301562 and W10320833. A baseline run also lost an observation to SQLite locking."
+  },
+  "mercado_livre": {
+    "sku": "W10531315",
+    "postal_code": "01001000",
+    "sources": 4,
+    "seconds": 7.317031699989457,
+    "observations": 2,
+    "confirmed_shipping": 0
+  },
+  "automated_tests": {
+    "passed": 200,
+    "failed": 0
+  },
+  "specialist_live_quick": {
+    "mixed-new": {
+      "seconds": 5.2504,
+      "offers": 0,
+      "limitations": {
+        "W11199342": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W10531315": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W11647660": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "BWF18AB": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ]
+      }
+    },
+    "mixed-new2": {
+      "seconds": 5.0211,
+      "offers": 0,
+      "limitations": {
+        "W11199342": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W10531315": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W11647660": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "BWF18AB": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ]
+      }
+    },
+    "mixed-old": {
+      "seconds": 5.7073,
+      "offers": 0,
+      "limitations": {
+        "W11199342": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W10531315": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W11647660": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "BWF18AB": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ]
+      }
+    },
+    "mixed-old2": {
+      "seconds": 5.0974,
+      "offers": 0,
+      "limitations": {
+        "W11199342": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W10531315": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "W11647660": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "comclick",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "BWF18AB": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ]
+      }
+    }
+  }
+}

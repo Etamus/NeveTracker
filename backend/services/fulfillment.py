@@ -4,14 +4,16 @@ Interface convention requested by the user: 2P = platform delivery,
 3P = merchant delivery. Unknown responsibility is deliberately left blank.
 """
 import re
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
 from services.product_resolver import normalize_text
+
+DELIVERY_EVIDENCE_SELECTOR = '#tabular-buybox, #shipsFromSoldBy_feature_div, #merchant-info, [data-testid*="delivery"], [data-testid*="shipping"], .ui-pdp-shipping, [itemprop="shippingDetails"]'
 
 
 def fulfillment_details(html, source, seller):
-    soup = BeautifulSoup(html, 'html.parser')
+    soup = html if isinstance(html, Tag) else BeautifulSoup(html, 'html.parser')
     statements = []
-    for node in soup.select('#tabular-buybox, #shipsFromSoldBy_feature_div, #merchant-info, [data-testid*="delivery"], [data-testid*="shipping"], .ui-pdp-shipping, [itemprop="shippingDetails"]'):
+    for node in soup.select(DELIVERY_EVIDENCE_SELECTOR):
         if not node.find_parent(class_=re.compile('recommend|related|upsell', re.I)):
             statements.append(node.get_text(' ', strip=True))
     for text in statements:

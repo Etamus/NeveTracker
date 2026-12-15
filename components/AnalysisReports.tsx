@@ -25,7 +25,7 @@ type HistoryRow = { date: string; sku: string; name: string; brand: string; sour
 type History = { items: HistoryRow[]; total: number; first_observation: string | null;
   series: HistoryPoint[] };
 type Group = { label: string; offers: number; available: number; skus: number; sellers: number; minimum: number | null; average: number | null; last_update: string | null };
-type Comparison = { groups: Group[]; common_skus: number; items: { sku: string; left: number | null; right: number | null; difference: number | null }[] };
+type Comparison = { groups: Group[]; common_skus: number; items: { sku?: string; left_sku?: string; right_sku?: string; left: number | null; right: number | null; difference: number | null }[] };
 const fieldLabels: Record<string, string> = { price: "Preço", cash_price: "Preço à vista", installment_price: "Preço parcelado", installment_count: "Parcelas", installment_value: "Valor da parcela", shipping_cost: "Frete", shipping_method: "Serviço de entrega", delivery_min_days: "Prazo mínimo", delivery_max_days: "Prazo máximo", delivery_days_type: "Tipo de prazo", destination_zip: "CEP", availability: "Estoque", fulfillment_type: "Entrega", fulfilled_by: "Entregue por", name: "Nome", brand: "Marca" };
 const localDate = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const dateLabel = (value: string) => value.split("-").reverse().join("/");
@@ -46,6 +46,16 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
   }, [searchText, appliedSearch]);
   const [preferredLeft, setLeft] = useState("Brastemp");
   const [preferredRight, setRight] = useState("Electrolux");
+  const [skuPair, setSkuPair] = useState<[string, string]>(["", ""]);
+  const showSkuMenus = selectedSkus.length > 1;
+  const paired = showSkuMenus && skuPair.every(value => skus.includes(value));
+  const leftSku = paired ? skuPair[0] : "";
+  const rightSku = paired ? skuPair[1] : "";
+  const chooseSku = (index: number, value: string) => {
+    if (!value) { setSkuPair(["", ""]); return; }
+    const other = (index === 0 ? rightSku : leftSku) || skus.find(sku => sku !== value) || value;
+    setSkuPair(index === 0 ? [value, other] : [other, value]);
+  };
   const [options, setOptions] = useState<{scope: string; sources: string[]; error?: string} | null>(null);
   const [internalStart, setStart] = useState(() => { const date = new Date(`${localDate()}T12:00:00Z`); date.setUTCDate(date.getUTCDate()-29); return date.toISOString().slice(0, 10); });
   const [internalEnd, setEnd] = useState(localDate);
@@ -97,11 +107,12 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
       params.set("carry", "true");
     } else {
       params.set("dimension", "source"); params.set("left", left); params.set("right", right);
+      if (leftSku && rightSku) { params.set("left_sku", leftSku); params.set("right_sku", rightSku); }
       if(dateFrom)params.set("start",dateFrom);
       if(dateTo)params.set("end",dateTo);
     }
     return `${getApiBaseUrl()}/analysis/${mode}?${params}`;
-  }, [mode, scope, start, end, left, right, dateFrom, dateTo]);
+  }, [mode, scope, start, end, left, right, leftSku, rightSku, dateFrom, dateTo]);
 
   const page = pagination.scope === reportUrl ? pagination.page : 1;
   const url = mode === "history" ? `${reportUrl}&page=${page}` : reportUrl;
@@ -123,13 +134,18 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
           const lastPage = Math.max(1, Math.ceil(result.total / 50));
           if (page > lastPage) setPagination({ scope: reportUrl, page: lastPage });
           else setHistory(result as History);
-        } else setComparison(result as Comparison);
+        } else {
+          if (paired && (result.items[0]?.left_sku !== leftSku || result.items[0]?.right_sku !== rightSku)) {
+            throw new Error("Reinicie o backend para habilitar a comparação entre dois SKUs.");
+          }
+          setComparison(result as Comparison);
+        }
       } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Falha ao carregar."); }
       finally { if (!controller.signal.aborted) setLoading(false); }
     }
     void loadReport();
     return () => controller.abort();
-  }, [url, mode, revision, page, reportUrl, left, right]);
+  }, [url, mode, revision, page, reportUrl, left, right, leftSku, rightSku, paired]);
 
   const exportReport = async () => {
     setExporting(true); setExportError("");
@@ -149,12 +165,15 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
     </div>}
     {mode === "comparison" && options?.scope === scope && options.error && <p role="alert" className="analytics-sheet__error">{options.error}</p>}
     {(exportError || error) && <p role="alert" className="analytics-sheet__error">{exportError || (error === "Escolha um período de até 366 dias, com data final após a inicial." ? "O período informado é inválido." : error)}</p>}
-    {mode === "comparison" && <div className="analysis-comparison-cards">{[{value: left, change: setLeft, name: "Loja A"}, {value: right, change: setRight, name: "Loja B"}].map((selection) => {
+    {mode === "comparison" && <div className="analysis-comparison-cards">{[{value: left, change: setLeft, name: "Loja A"}, {value: right, change: setRight, name: "Loja B"}].map((selection, index) => {
       const group = comparisonGroups.find((item) => item.label === selection.value);
       return <div key={selection.name} className="analysis-comparison-column"><StyledSelect ariaLabel={selection.name} value={selection.value} onChange={value => {
         if (selection.name === "Loja B" && value === left) setLeft(right);
         selection.change(value);
-      }} options={selection.name === "Loja B" && !right ? [] : choices} disabled={stores.length < 2} placeholder={stores.length ? "Sem outra loja" : "Sem lojas"} />{!loading && !error && group && <section className="data-panel analysis-comparison-card"><h2 className="metric-card__label">{group.label}</h2><dl><div><dt>Menor preço</dt><dd>{currency(group.minimum)}</dd></div><div><dt>Preço médio</dt><dd>{currency(group.average)}</dd></div></dl></section>}</div>;
+      }} options={selection.name === "Loja B" && !right ? [] : choices} disabled={stores.length < 2} placeholder={stores.length ? "Sem outra loja" : "Sem lojas"} />
+        {showSkuMenus && <StyledSelect ariaLabel={`SKU da ${selection.name}`} value={index === 0 ? leftSku : rightSku}
+          onChange={value => chooseSku(index, value)} options={[{value: "", label: "Todos"}, ...skus.map(value => ({value, label: value}))]} />}
+        {!loading && !error && group && <section className="data-panel analysis-comparison-card"><h2 className="metric-card__label">{group.label}</h2><dl><div><dt>Menor preço</dt><dd>{currency(group.minimum)}</dd></div><div><dt>Preço médio</dt><dd>{currency(group.average)}</dd></div></dl></section>}</div>;
     })}</div>}
     {loading ? <div className="freight-map__empty" role="status" aria-label="Carregando análise"><OrbitingSpheres size={24} className="animate-spin" /></div> : !error && (mode === "history" ? <>
       <div className="analysis-history-list">
@@ -163,7 +182,7 @@ export default function AnalysisReports({ mode, query, selectedSkus, sources, br
       </section>
       <section className="data-panel"><div className="data-panel__header"><div><h2>Histórico por oferta</h2></div></div><div className="analytics-sheet__scroll"><table className="analytics-sheet__table"><thead><tr>{["Data", "SKU", "Marca", "Loja", "Lojista", "Preço", "Dia anterior", "Diferença", "Variação", "Frete", "Prazo", "CEP", "Coletas", "Situação", "Alterações", "Observado em"].map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>{history?.items.map((row, index) => <tr key={`${row.date}-${row.sku}-${index}`}><td>{dateLabel(row.date)}</td><td>{row.sku}</td><td>{row.brand || "—"}</td><td>{row.source}</td><td>{row.seller}</td><td>{row.availability && /outofstock|out_of_stock|soldout|sold_out/i.test(row.availability) ? "Sem estoque" : currency(row.price)}</td><td>{currency(row.previous_price)}</td><td>{currency(row.difference)}</td><td>{row.difference_percent == null ? "—" : `${row.difference_percent.toFixed(1)}%`}</td><td>{currency(row.shipping_cost)}</td><td>{formatDeliveryRange(row)}</td><td>{row.postal_code || "Sem CEP na coleta"}</td><td>{row.checks}</td><td>{row.stock_events?.length ? <ul className="history-stock-events">{row.stock_events.map((event, i) => <li key={i}><strong data-event={event.kind}>{event.kind === "rupture" ? "Ruptura" : "Reposição"}</strong><small>{stamp(event.observed_at)} · Anterior: {stamp(event.previous_observed_at)}</small></li>)}</ul> : row.carried ? "Último valor conhecido" : row.changed ? "Alterado" : "Sem alteração"}</td><td data-tooltip={row.changed_fields.map((key) => fieldLabels[key] || key).join(", ")}>{row.changed_fields.length ? row.changed_fields.map((key) => fieldLabels[key] || key).join(", ") : "—"}</td><td>{stamp(row.observed_at)}</td></tr>)}{!history?.items.length && <tr><td colSpan={16} className="analytics-sheet__empty">Nenhum dado para os filtros selecionados.</td></tr>}</tbody></table></div></section></div><PaginationFooter page={page} pageSize={50} total={history?.total || 0} onPageChange={(next) => setPagination({ scope: reportUrl, page: next })} />
     </> : <>
-      <div className="comparison-list-space"><section className="data-panel"><div className="data-panel__header"><div><h2>Comparação por SKU</h2></div></div><div ref={scrollbarInset} className="analytics-sheet__scroll comparison-scroll"><table className="analytics-sheet__table"><thead><tr><th>SKU</th><th>{left}</th><th>{right}</th><th>Diferença</th></tr></thead><tbody>{comparison?.items.map((row) => <tr key={row.sku}><td>{row.sku}</td><td>{currency(row.left)}</td><td>{currency(row.right)}</td><td>{currency(row.difference)}</td></tr>)}{!comparison?.items.length && <tr><td colSpan={4} className="analytics-sheet__empty">Nenhuma oferta para a comparação selecionada.</td></tr>}</tbody></table></div></section></div>
+      <div className="comparison-list-space"><section className="data-panel"><div className="data-panel__header"><div><h2>Comparação por SKU</h2></div></div><div ref={scrollbarInset} className="analytics-sheet__scroll comparison-scroll"><table className="analytics-sheet__table"><thead><tr><th>{paired ? "SKU A" : "SKU"}</th><th>{left}</th>{paired && <th>SKU B</th>}<th>{right}</th><th>Diferença</th></tr></thead><tbody>{comparison?.items.map((row) => <tr key={row.sku ?? row.left_sku}><td>{row.left_sku ?? row.sku}</td><td>{currency(row.left)}</td>{paired && <td>{row.right_sku}</td>}<td>{currency(row.right)}</td><td>{currency(row.difference)}</td></tr>)}{!comparison?.items.length && <tr><td colSpan={paired ? 5 : 4} className="analytics-sheet__empty">Nenhuma oferta para a comparação selecionada.</td></tr>}</tbody></table></div></section></div>
     </>)}
   </div>;
 }

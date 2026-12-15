@@ -72,7 +72,8 @@ const useHeroSection = (postalCodes: string[], sessionKey: string) => {
     const requestSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]);
 
     try {
-      const response = skus.length
+      const searchUrl = `${apiBase}/products/search?${new URLSearchParams([['q',query],['include_stores','false'],...postalCodes.map(code=>['postal_codes',code])])}`;
+      let response = skus.length
         ? await fetch(`${apiBase}/products/search/batch?include_stores=false&navbar=true`, {
             signal: requestSignal(),
             method: "POST",
@@ -87,7 +88,14 @@ const useHeroSection = (postalCodes: string[], sessionKey: string) => {
               scope: "all",
             }),
           })
-        : await fetch(`${apiBase}/products/search?${new URLSearchParams([['q',query],['include_stores','false'],...postalCodes.map(code=>['postal_codes',code])])}`, { cache: "no-store", headers: apiAuthHeaders(), signal: requestSignal() });
+        : await fetch(searchUrl, { method: "POST", cache: "no-store", headers: apiAuthHeaders(), signal: requestSignal() });
+      if (!skus.length && response.status === 405) {
+        // A still-running older backend queues every authenticated admin GET.
+        response = await fetch(searchUrl, { credentials: "omit", cache: "no-store", signal: requestSignal() });
+        if (response.ok && !(await response.clone().json()).results?.length && apiAuthHeaders().has("Authorization")) {
+          throw new Error("Nenhum resultado salvo. Reinicie o backend para habilitar a pesquisa rápida desta versão.");
+        }
+      }
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
         throw new Error(response.status < 500 && typeof detail?.detail === "string"

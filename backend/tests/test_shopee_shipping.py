@@ -5,6 +5,25 @@ from services.shopee_shipping import parse_shipping
 
 
 class ShopeeShippingTests(unittest.TestCase):
+    @patch('services.marketplace_intervention.enabled', return_value=True)
+    @patch('services.shopee_page_transport.read_page')
+    def test_common_product_payload_validated_once_and_freight_stays_with_echoed_zip(self, read, enabled):
+        from services.shopee_shipping import quote_destinations
+        from services.shopee_public import parse_payload
+        ceps = ['01002020', '30130003', '90010170']
+        payload = self.payload([self.channel(1000000)], postal=ceps[0])
+        payload['data']['item'].update(name='Geladeira BRM46MB', price=10000000, stock=1)
+        read.return_value = {'status':'OK','payloads':[{'data':payload}, {'data':[]}]}
+        offer = dict(sku='BRM46MB', source='Shopee', store='Loja A', url='https://shopee.com.br/product/1/2')
+        with patch('services.shopee_public.parse_payload', wraps=parse_payload) as parse:
+            rows = quote_destinations(offer, ceps)
+            parse.assert_called_once()
+        self.assertEqual([rows[cep].get('shipping_cost') for cep in ceps], [10, None, None])
+        self.assertEqual([rows[cep]['price'] for cep in ceps], [100]*3)
+        read.return_value = {'status':'OK','payloads':[]}
+        rows = quote_destinations({**offer, '_price_verified':True}, ceps)
+        self.assertTrue(all(row['is_cached'] and '_price_verified' not in row for row in rows.values()))
+
     @patch('services.marketplace_intervention.require_access')
     @patch('services.marketplace_intervention.defer_access')
     @patch('services.shopee_page_transport.read_page',return_value={'status':'OK','payloads':[],'postal_retry_required':True})
@@ -140,3 +159,14 @@ class ShopeeShippingTests(unittest.TestCase):
         self.assertEqual(mismatch['status'],'OK')
         self.assertNotIn('shipping_cost',mismatch['item'])
         self.assertIn('_logistics_error',mismatch['item'])
+
+        # A price response and a separate delivery response can arrive in either order.
+        product = {'data': {'item': payload['data']['item']}}
+        shipping = self.payload([self.channel(1000000)])
+        for responses in ([product, shipping], [shipping, product]):
+            page.return_value['payloads'] = [{'data': data} for data in responses]
+            quoted = collect_account_product(source, identity, '01002020')
+            self.assertEqual(quoted['item']['shipping_cost'], 10)
+            self.assertIn('match', quoted)
+            other = collect_account_product(source, identity, '30130003')
+            self.assertNotIn('shipping_cost', other['item'])

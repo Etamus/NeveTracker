@@ -70,6 +70,11 @@ class TlsRecoveryTests(unittest.TestCase):
         for status, headers in [(200, {}), (401, {}), (429, {}), (403, {"Retry-After": "300"})]:
             original = SimpleNamespace(status_code=status, headers=headers)
             self.assertIs(recover_public_html(original, "https://example.test/product"), original)
+        for url in ("https://produto.mercadolivre.com.br/item", "https://shopee.com.br/product/2/3",
+                    "https://api.mercadolibre.com/items/MLB1"):
+            self.assertIs(recover_public_html(blocked, url), blocked)
+        auth = SimpleNamespace(status_code=403, headers={"WWW-Authenticate": "Bearer"})
+        self.assertIs(recover_public_html(auth, "https://example.test/product"), auth)
         session.assert_not_called()
 
     @patch("crawlers.scrapy_engine.recover_public_html")

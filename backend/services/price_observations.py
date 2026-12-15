@@ -7,7 +7,8 @@ import json
 from statistics import mean
 from typing import NamedTuple
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, insert, or_, select
+from sqlalchemy.orm import aliased
 from database import begin_report_snapshot
 from models.product import OfferObservation, PriceHistory, Product, ProductSource
 from services.product_resolver import canonical_brand
@@ -23,10 +24,7 @@ FIELDS = ('price', 'cash_price', 'installment_price', 'installment_count', 'inst
           'fulfillment_evidence', 'discovery_source')
 
 
-def record_observation(db, item, observed_at, origin='collection', legacy_price_id=None):
-    if item.get('is_cached'):
-        return None
-    db.flush()
+def _observation_data(item, observed_at, origin, legacy_price_id):
     store = find_target_store(item.get('source'), item.get('store'), item.get('url'))
     source = store['label'] if store else item.get('source') or item.get('store') or 'Não informado'
     seller = item.get('seller') or item.get('store') or source
@@ -35,30 +33,70 @@ def record_observation(db, item, observed_at, origin='collection', legacy_price_
     snapshot['brand'] = canonical_brand(snapshot['brand'])
     encoded = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, default=str)
     key = hashlib.sha256(json.dumps([sku, source, seller, item['url'], item.get('destination_zip') or '']).encode()).hexdigest()
-    previous = db.query(OfferObservation).filter_by(offer_key=key).order_by(OfferObservation.observed_at.desc(), OfferObservation.id.desc()).first()
-    previous_snapshot = json.loads(previous.snapshot_json) if previous else None
-    changed = previous_snapshot is not None and any(previous_snapshot.get(field) != snapshot.get(field) for field in FIELDS)
-    row = OfferObservation(legacy_price_id=legacy_price_id, offer_key=key, sku=sku, source=source,
+    values = dict(legacy_price_id=legacy_price_id, offer_key=key, sku=sku, source=source,
         seller=seller, brand=snapshot['brand'], name=item.get('name'), url=item['url'], price=item.get('price'),
         availability=item.get('availability'), postal_code=item.get('destination_zip'), observed_at=observed_at,
-        changed=changed, origin=origin, snapshot_json=encoded)
+        origin=origin, snapshot_json=encoded)
+    return values, snapshot
+
+
+def _snapshot_changed(previous, snapshot):
+    return previous is not None and any(previous.get(field) != snapshot.get(field) for field in FIELDS)
+
+
+def record_observation(db, item, observed_at, origin='collection', legacy_price_id=None):
+    if item.get('is_cached'):
+        return None
+    db.flush()
+    values, snapshot = _observation_data(item, observed_at, origin, legacy_price_id)
+    previous = db.query(OfferObservation).filter_by(offer_key=values['offer_key']).order_by(
+        OfferObservation.observed_at.desc(), OfferObservation.id.desc()).first()
+    previous_snapshot = json.loads(previous.snapshot_json) if previous else None
+    run_start = item.get('_observation_run_start')
+    # On Windows two separate runs can share a wall-clock tick. Keep the
+    # boundary observation if its ownership cannot be distinguished by time.
+    if (run_start and previous and previous.origin == origin and previous.observed_at > run_start
+            and previous_snapshot == snapshot):
+        return None
+    row = OfferObservation(**values, changed=_snapshot_changed(previous_snapshot, snapshot))
     db.add(row)
     return row
 
 
 def backfill_observations(db):
     """Only dates actually present in old history can be recovered."""
-    rows = db.query(Product, PriceHistory).join(PriceHistory, PriceHistory.product_id == Product.id).filter(
+    batch_size = 500
+    rows = db.execute(select(Product, PriceHistory).join(PriceHistory, PriceHistory.product_id == Product.id).where(
         PriceHistory.is_cached.is_(False),
         ~exists().where(OfferObservation.legacy_price_id == PriceHistory.id),
-    ).order_by(PriceHistory.timestamp, PriceHistory.id).all()
-    for product, price in rows:
-        item = {key: getattr(price, key, None) for key in FIELDS}
-        item.update(sku=product.sku, name=product.name, brand=product.brand, price=price.price,
-                    url=price.url or '', store=price.store, source=price.source)
-        record_observation(db, item, price.timestamp or datetime.utcnow(), origin='legacy', legacy_price_id=price.id)
+    ).order_by(PriceHistory.timestamp, PriceHistory.id).execution_options(yield_per=batch_size))
+    candidate = aliased(OfferObservation)
+    latest_id = select(candidate.id).where(candidate.offer_key == OfferObservation.offer_key).order_by(
+        candidate.observed_at.desc(), candidate.id.desc()).limit(1).scalar_subquery()
+    count = 0
+    for batch in rows.partitions():
+        prepared = []
+        for product, price in batch:
+            item = {key: getattr(price, key, None) for key in FIELDS}
+            item.update(sku=product.sku, name=product.name, brand=product.brand, price=price.price,
+                        url=price.url or '', store=price.store, source=price.source)
+            prepared.append(_observation_data(item, price.timestamp or datetime.utcnow(), 'legacy', price.id))
+        keys = {values['offer_key'] for values, _ in prepared}
+        latest = {key: (observed_at, json.loads(snapshot)) for key, observed_at, snapshot in db.execute(
+            select(OfferObservation.offer_key, OfferObservation.observed_at, OfferObservation.snapshot_json)
+            .where(OfferObservation.offer_key.in_(keys), OfferObservation.id == latest_id)
+        )}
+        for values, snapshot in prepared:
+            key = values['offer_key']
+            previous = latest.get(key)
+            values['changed'] = _snapshot_changed(previous[1] if previous else None, snapshot)
+            if previous is None or values['observed_at'] >= previous[0]:
+                latest[key] = (values['observed_at'], snapshot)
+        db.execute(insert(OfferObservation), [values for values, _ in prepared])
+        count += len(prepared)
+    rows.close()
     db.commit()
-    return len(rows)
+    return count
 
 
 def local_day(value):
@@ -309,11 +347,17 @@ def comparison_sources(db, skus, sources=None, brands=None, start=None, end=None
     return [name for (name,) in rows.with_entities(source).filter(source != '').distinct().order_by(source)]
 
 
-def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=None, start=None, end=None, search=''):
+def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=None, start=None, end=None, search='',
+                   *, left_sku=None, right_sku=None):
     if dimension not in {'source', 'brand'} or not left or not right or left == right:
         raise ValueError('Escolha duas lojas ou marcas diferentes.')
     rows = _comparison_candidates(db, skus, sources, start, end)
     groups = [_label(left), _label(right)] if dimension == 'source' else [canonical_brand(left), canonical_brand(right)]
+    if left_sku or right_sku:
+        if dimension != 'source' or not skus or left_sku not in skus or right_sku not in skus:
+            raise ValueError('Escolha um SKU selecionado na busca para cada loja.')
+        rows = rows.filter(or_(and_(OfferObservation.source == groups[0], OfferObservation.sku == left_sku),
+                               and_(OfferObservation.source == groups[1], OfferObservation.sku == right_sku)))
     if dimension == 'source':
         rows = rows.filter(OfferObservation.source.in_(groups))
     rows = _latest_comparison_offers(db, rows, brands, search)
@@ -332,6 +376,11 @@ def compare_groups(db, dimension, left, right, skus=None, sources=None, brands=N
             'minimum': min((row.price for row in available), default=None),
             'average': mean([row.price for row in available]) if available else None,
             'last_update': max((row.observed_at for row in found), default=None)})
+    if left_sku:
+        a, b = (group['minimum'] for group in result)
+        return {'dimension': dimension, 'groups': result, 'common_skus': int(left_sku == right_sku and a is not None and b is not None),
+                'items': [{'left_sku': left_sku, 'right_sku': right_sku, 'left': a, 'right': b,
+                           'difference': b-a if a is not None and b is not None else None}]}
     common = []
     for sku, pair in sorted(by_sku.items()):
         a, b = (min(values) if values else None for values in pair)

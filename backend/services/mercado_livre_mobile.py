@@ -76,13 +76,15 @@ def fetch_mobile_html(url, timeout=8):
                         if '/login' in urlsplit(target).path or '/account-verification' in urlsplit(target).path:
                             return {'status':'LOGIN_REQUIRED', 'reason':'A página pública solicitou acesso.'}
                         continue
-                    status, reason = page_status(response.text, str(response.url), response.status_code)
+                    html = response.text
+                    status, reason = page_status(html, str(response.url), response.status_code)
                     if response.status_code >= 500 and attempt == 0:break
-                    if status == 'OK' and not initial_state(response.text):
+                    state = initial_state(html) if status == 'OK' else None
+                    if status == 'OK' and not state:
                         status, reason = 'PARSER_ERROR', 'A página móvel não publicou o estado do produto ou da busca.'
                     parts=urlsplit(str(response.url))
                     clean_url=urlunsplit(parts._replace(query=urlencode([(key,value) for key,value in parse_qsl(parts.query,keep_blank_values=True) if key.lower()!='skipwebview'])))
-                    return {'status':status, 'reason':reason, 'html':response.text,
+                    return {'status':status, 'reason':reason, 'html':html, '_nordic_state':state,
                             'url':clean_url, 'transport':'mercado_livre_public_mobile'}
                 else:return {'status':'HTTP_ERROR', 'reason':'Limite de redirecionamentos da página pública.'}
             except Exception as exc:

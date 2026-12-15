@@ -96,7 +96,10 @@ def session_status(store):
     external=_interactive_state(store)
     if external and external['status'] in {'opening','waiting','error'}:return external
     access=pending(store)
-    if access:return {'status':'access_required','message':f"Aguardando verificação de acesso. Pesquise {access['sku']} na janela da loja."}
+    if access:
+        from services.shopee_public import item_ids
+        action = 'Abra o anúncio de' if store == 'shopee' and all(item_ids(access.get('url'))) else 'Pesquise'
+        return {'status':'access_required','message':f"Aguardando verificação de acesso. {action} {access['sku']} na janela da loja."}
     if external:return external
     if metadata_file(store).exists() and browser_endpoint(store):
         from services.marketplace_access import limited
@@ -115,8 +118,9 @@ def set_status(store,status,message):
 
 
 def validated_after(store,when):
+    from services.marketplace_intervention import _read
     try:
-        stamp=json.loads(metadata_file(store).read_text(encoding='utf-8'))['verified_at']
+        stamp=_read(metadata_file(store))['verified_at']
         verified=datetime.fromisoformat(stamp).astimezone(timezone.utc).replace(tzinfo=None)
         return when is not None and verified>when
     except (OSError,ValueError,KeyError,TypeError):return False
@@ -308,7 +312,15 @@ def render_page(store,url,timeout=15,handler=None,observer=None):
                     if observer:page.on('response',observer)
                     response=page.goto(url,wait_until='domcontentloaded',timeout=timeout*1000)
                     try:
-                        page.wait_for_function("""() => !!document.querySelector('.poly-card,.ui-pdp-title,[data-sqe="item"],.navbar__username,input[type="password"]') || /nenhum resultado|n[aã]o encontramos|verifique sua identidade/i.test(document.body?.innerText||'')""",timeout=min(timeout*1000,8000))
+                        page.wait_for_function(r"""() => {
+                            const search = location.pathname === '/search';
+                            const selector = search
+                                ? '.shopee-search-item-result__item a[href],.shopee-search-item-result [data-sqe="item"]'
+                                : '.poly-card,.ui-pdp-title,main h1,[role="main"] h1,[data-sqe="name"] h1';
+                            return !!document.querySelector(selector + ',input[type="password"]')
+                                || /nenhum resultado|n[aã]o encontramos|verifique sua identidade/i.test(document.body?.innerText || '')
+                                || /\/(?:verify|account-verification|buyer\/login)(?:\/|$)/.test(location.pathname);
+                        }""",timeout=min(timeout*1000,8000))
                     except Exception:pass
                     if handler:return handler(page,context)
                     return {'status':'OK','html':page.content(),'url':page.url,'http_status':response.status if response else None}

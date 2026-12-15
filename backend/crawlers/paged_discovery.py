@@ -195,7 +195,8 @@ def _next_page(soup, base, host):
 def _checked_html(html, final_url):
     if not html or re.search(r"account-verification|captcha|robot-check", final_url, re.I):
         return None, "BLOCKED", "Pagina de verificacao"
-    soup = BeautifulSoup(html, "html.parser")
+    host = urlparse(final_url).hostname
+    soup = BeautifulSoup(html, 'lxml' if host in {'amazon.com.br', 'www.amazon.com.br'} else 'html.parser')
     refreshes = soup.find_all("meta", attrs={"http-equiv": re.compile("refresh", re.I)})
     if not soup.body or any(not meta.find_parent('noscript') for meta in refreshes):
         return None, "PARSER_ERROR", "HTML sem conteudo de busca"
@@ -212,7 +213,13 @@ def _fetch_html_result(url, timeout, use_browser=False):
         fetched = fetch_public_html(url, timeout, use_browser)
         if fetched["status"] != "OK":
             return None, fetched["status"], fetched.get("reason")
-        return _checked_html(fetched["html"], fetched["url"])
+        checked = _checked_html(fetched["html"], fetched["url"])
+        if checked[0]:
+            # Seller enumeration also consumes the original embedded JSON.
+            # Serializing a multi-megabyte soup rebuilds and can alter it.
+            checked[0][0]._source_html = fetched["html"]
+            checked[0][0]._nordic_state = fetched.get('_nordic_state')
+        return checked
     if use_browser:
         rendered = render_discovery_page(url, timeout)
         if not rendered:
@@ -328,6 +335,7 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
     discarded_identifier_cards = False
 
     if store == "amazon":
+        from services.amazon_prices import amazon_installments, amazon_price
         for card in soup.select('div[data-component-type="s-search-result"]'):
             title = card.select_one("h2")
             link = card.select_one("h2 a[href], a.s-no-outline[href]")
@@ -337,13 +345,13 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
                 product_url = f"https://www.amazon.com.br/dp/{asin}"
             if title and product_url and product_url not in seen:
                 seen.add(product_url)
-                price_node = card.select_one(".a-price:not(.a-text-price) .a-offscreen")
-                price = number(price_node.get_text(" ", strip=True)) if price_node else None
+                pricing = card.select_one('.s-price-instructions-style') or card
+                price = amazon_price(pricing)
                 items.append({"name": title.get_text(" ", strip=True), "url": product_url, "_seller_unknown": True,
-                              **({"price": price} if price is not None else {})})
+                              **({"price": price, **amazon_installments(pricing, price)} if price is not None else {})})
     elif store == "mercado_livre":
         from crawlers.mercado_livre_public import parse_search_html
-        items, ml_next = parse_search_html(str(soup), final_url)
+        items, ml_next = parse_search_html(soup, final_url)
     elif store == "magalu":
         for link in soup.select('a[href*="/p/"]'):
             product_url = _same_store_url(final_url, link.get("href"), host)
@@ -466,6 +474,7 @@ def fetch_search_page(store, url, timeout=15, diagnostics=None, use_browser=Fals
 
 
 def fetch_amazon_offer_page(asin, url, identity, timeout=15, diagnostics=None, use_browser=False):
+    from services.amazon_prices import amazon_installments, amazon_price
     if diagnostics is None and not use_browser:
         fetched = _fetch_html(url, timeout)
     else:
@@ -502,10 +511,8 @@ def fetch_amazon_offer_page(asin, url, identity, timeout=15, diagnostics=None, u
             "store": seller,
             "source": "Amazon Brasil",
             "url": f"https://www.amazon.com.br/dp/{asin}{query}",
-            **({"price": price} if (price := number(
-                (price_node := card.select_one(".a-price .a-offscreen, .olpOfferPrice"))
-                and price_node.get_text(" ", strip=True)
-            )) is not None else {}),
+            **({"price": price, **amazon_installments(card, price)}
+               if (price := amazon_price(card, panel='seller')) is not None else {}),
         })
     next_url = _next_page(soup, final_url, STORE_HOSTS["amazon"])
     if not items and not next_url and diagnostics is not None:
@@ -589,7 +596,9 @@ def fetch_seller_offer_page(store, url, identity, timeout=15, diagnostics=None, 
         from crawlers.mercado_livre_public import parse_product_html
         source = SimpleNamespace(store=store, url=final_url, seller=None, brand=None,
                                  external_product_id=None, asin=None, item_id=None)
-        parsed = parse_product_html(str(soup), final_url, source, identity)
+        raw_html = vars(soup).get('_source_html')
+        parsed = parse_product_html(raw_html or str(soup), final_url, source, identity, parsed_soup=soup,
+                                    state=vars(soup).get('_nordic_state'))
         if parsed['status'] != 'OK':
             if diagnostics is not None:
                 diagnostics.update(status=parsed['status'], reason=parsed.get('reason'))

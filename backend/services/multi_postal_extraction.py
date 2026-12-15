@@ -163,17 +163,16 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
     missing_ceps = [cep for cep in postal_codes if any(keys[cep] not in saved_by_key for keys in requested.values())]
     destination_tasks = [submit_in_context(_postal_workers, resolve_destination, cep) for cep in missing_ceps] if persist else []
     destinations = dict(task.result() for task in destination_tasks)
-    def persist_quote(item,cep,requested_key,observed_at=None):
+    def persist_quote(item,cep,requested_key,rows,observed_at=None):
         seller=item.get('store') or item['source'];item['seller']=seller
         key=quote_key(sku,item,cep)
-        row=db.query(LeadTimeQuote).filter_by(quote_key=key).populate_existing().first()
+        row=rows.get(key)
         if reusable(row) and (item.get('is_cached') or observed_at is not None and row.captured_at >= observed_at):
             output.append(_regional_prices(json.loads(row.item_json)));handled.add(requested_key)
             return
         if observed_at is None and not item.get('is_cached'):_save_result(item,db)
-        store_quote_snapshot(db, row, key, sku, item, cep, destinations[cep]['uf'], observed_at)
+        rows[key] = store_quote_snapshot(db, row, key, sku, item, cep, destinations[cep]['uf'], observed_at)
         output.append(item);handled.add(requested_key)
-        db.flush()
 
     def persist_batch(results, *, already_observed=False):
         if not results:
@@ -193,9 +192,14 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
             if db.get_bind().dialect.name == 'sqlite':
                 db.execute(text('BEGIN IMMEDIATE'))
             try:
+                # Re-read under the same write lock. A checkout can resolve a
+                # new seller or URL, so look up the final keys, not the input keys.
+                keys = [key_for(item, cep) for item, cep, _ in batch]
+                rows = {row.quote_key: row for row in db.query(LeadTimeQuote).filter(
+                    LeadTimeQuote.quote_key.in_(keys)).populate_existing()}
                 for item, cep, key in batch:
                     captured_at = _coerce_datetime(item.get('logistics_captured_at')) if already_observed else None
-                    persist_quote(item, cep, key, observed_at=captured_at)
+                    persist_quote(item, cep, key, rows, observed_at=captured_at)
                 db.commit()
             except Exception:
                 db.rollback()
@@ -267,29 +271,6 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
             return result
         except Exception as exc:
             return {**{key:value for key,value in clean.items() if key!='_page_context'},'destination_zip':cep,'_logistics_error':str(exc),'is_cached':True}
-    # Save all destinations for one Shopee listing before moving to the next.
-    # One navigation/throttle interval replaces N repeated PDP openings, and
-    # a restart retains the exact offer/CEP checkpoints already committed.
-    for item in unique.values():
-        check_cancelled()
-        if find_target_store(item.get('source'),item.get('store'),item['url'])['key']!='shopee' or not offer_available(item):continue
-        keys = requested[id(item)]
-        missing=[cep for cep in postal_codes if keys[cep] not in handled and keys[cep] not in saved_by_key]
-        if len(missing)<2:continue
-        from services.shopee_shipping import quote_destinations
-        if progress:progress(f'{sku}: Shopee, consultando {len(missing)} CEPs na mesma página do anúncio')
-        try:batch=quote_destinations(item,missing)
-        except Exception:batch=None
-        if batch is None:continue
-        results = []
-        for cep in missing:
-            quoted=batch.get(cep)
-            if quoted is None:continue
-            returned=quoted.get('destination_zip') or quoted.get('shipping_zip_code')
-            if returned!=cep:
-                quoted={**{key:value for key,value in item.items() if key not in LOGISTICS_FIELDS},'destination_zip':cep,'is_cached':True,'_logistics_error':'A loja retornou cotação para outro CEP.'}
-            results.append((quoted,cep,keys[cep]))
-        persist_batch(results)
     pending=[]
     for item in unique.values():
         for cep in postal_codes:
@@ -308,24 +289,36 @@ def collect_destinations(db, sku, offers, postal_codes, progress=None, refreshed
     pending=[values[index] for index in range(max(map(len,grouped.values()),default=0))
              for values in grouped.values() if index<len(values)]
     if progress:progress(f'{sku}: cotando {len(pending)} pares de oferta e CEP; {len(output)} já preservados')
-    jobs=[];magalu_groups={}
+    jobs = []
+    bulk_groups = {}
     for pair in pending:
-        item,cep=pair
-        if resource_key(item['url'])=='magalu' and offer_available(item):
-            key=(item['url'],item.get('store'))
-            magalu_groups.setdefault(key,[]).append(pair)
-        else:jobs.append([pair])
+        item, _ = pair
+        store = resource_key(item['url'])
+        if store in {'magalu', 'shopee'} and offer_available(item):
+            bulk_groups.setdefault((store, id(item)), []).append(pair)
+        else:
+            jobs.append([pair])
     magalu_batch_size = 12
-    for pairs in magalu_groups.values():
-        jobs.extend(pairs[offset:offset+magalu_batch_size] for offset in range(0,len(pairs),magalu_batch_size))
+    for (store, _), pairs in bulk_groups.items():
+        # Shopee keeps one account navigation per offer and a single account
+        # worker. Independent storefronts now use their own slots while it runs.
+        size = magalu_batch_size if store == 'magalu' else len(pairs)
+        jobs.extend(pairs[offset:offset + size] for offset in range(0, len(pairs), size))
+
     def quote_job(pairs):
         check_cancelled()
         if len(pairs)>1:
-            from services.magalu_public_shipping import quote_destinations
-            item=pairs[0][0];ceps=[cep for _,cep in pairs]
+            item = pairs[0][0]
+            ceps = [cep for _, cep in pairs]
             try:
-                values=quote_destinations(item,ceps,page_context=magalu_context(item['url']),batch_size=magalu_batch_size)
-                return [(item,cep,values[cep] if cep in values else quote((item,cep))) for cep in ceps]
+                if resource_key(item['url']) == 'shopee':
+                    from services.shopee_shipping import quote_destinations as quote_shopee
+                    values = quote_shopee(item, ceps)
+                else:
+                    from services.magalu_public_shipping import quote_destinations as quote_magalu
+                    values = quote_magalu(item, ceps, page_context=magalu_context(item['url']), batch_size=magalu_batch_size)
+                if values is not None:
+                    return [(item, cep, values[cep] if cep in values else quote((item, cep))) for cep in ceps]
             except Exception:pass  # Keep the single-destination recovery path.
         return [(item,cep,quote((item,cep))) for item,cep in pairs]
     checked=0

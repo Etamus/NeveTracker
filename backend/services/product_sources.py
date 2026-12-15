@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunsplit
@@ -33,21 +34,35 @@ def source_identifiers(item):
     }
 
 
+def listing_parameters(parsed):
+    fields = {"item_id", "wid", "pdp_filters", "offer_id", "oid", "seller",
+              "seller_id", "shop_id", "m", "smid", "variant", "idsku", "skuid", "sc"}
+    shopee = parsed.hostname in {'shopee.com.br', 'www.shopee.com.br'}
+    if shopee:
+        fields.update({'model_id', 'modelid', 'variation_id', 'variationid', 'tier_index', 'sku_id'})
+    for key, value in parse_qsl(parsed.query):
+        if key.lower() in fields:
+            yield key, value
+        elif shopee and key == 'extraParams':
+            try:
+                options = json.loads(value)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(options, dict) and str(options.get('display_model_id', '')).isdigit():
+                model = {'display_model_id': options['display_model_id']}
+                if 'model_selection_logic' in options:
+                    model['model_selection_logic'] = options['model_selection_logic']
+                yield key, json.dumps(model, separators=(',', ':'))
+
+
 def canonical_source_url(value):
     parsed = urlparse(str(value or "").strip())
-    identity_query = [
-        (key, item)
-        for key, item in parse_qsl(parsed.query, keep_blank_values=False)
-        if key.lower() in {
-            "item_id", "wid", "pdp_filters", "offer_id", "oid", "seller", "seller_id", "shop_id", "m", "smid", "variant", "idsku", "skuid", "sc"
-        }
-    ]
     return urlunsplit(
         (
             parsed.scheme.lower(),
             parsed.netloc.lower(),
             parsed.path.rstrip("/") or "/",
-            urlencode(sorted(identity_query)),
+            urlencode(sorted(listing_parameters(parsed))),
             "",
         )
     )

@@ -21,6 +21,7 @@ from crawlers.paged_discovery import (
 )
 from services.product_resolver import resolve_candidate
 from services.browser_health import browser_available, record_browser_result
+from services.extraction_resources import check_cancelled, request_slot, submit_in_context
 from crawlers.indexed_discovery import SEARCH_ENGINES, fetch_indexed_page, indexed_search_url
 
 
@@ -35,19 +36,22 @@ MULTI_SELLER_STORES = {"mercado_livre", "leroy_merlin", "magalu"}
 
 
 def retire_redundant_seller_pages(db, sku):
-    db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku,
-        ScrapeCursor.kind.notin_(OPERATIONAL_KINDS), ScrapeCursor.completed.is_(False)).update(
-        {ScrapeCursor.completed: True, ScrapeCursor.last_status: 'AUDIT_ONLY',
-         ScrapeCursor.failure_reason: 'Registro de auditoria; não é uma página da fila.'},
-        synchronize_session=False)
+    legacy = ScrapeCursor.kind.notin_(OPERATIONAL_KINDS) & ScrapeCursor.completed.is_(False)
     # A Shopee PDP belongs to one shop/item. Its sellers are discovered through
     # search pagination; the PDP is already collected as a ProductSource.
     # There is no second multi-seller page to crawl for that same listing.
-    db.query(ScrapeCursor).filter_by(sku=sku, store='shopee', kind='seller_offers').filter(
-        (ScrapeCursor.completed.is_(False)) | (ScrapeCursor.last_status.is_distinct_from('NOT_APPLICABLE'))).update(
-        {ScrapeCursor.completed: True, ScrapeCursor.last_status: 'NOT_APPLICABLE',
-         ScrapeCursor.failure_reason: 'Anúncio individual já tratado pela coleta de produto.'},
-        synchronize_session=False)
+    individual = ((ScrapeCursor.store == 'shopee') & (ScrapeCursor.kind == 'seller_offers')
+                  & (ScrapeCursor.completed.is_(False) | ScrapeCursor.last_status.is_distinct_from('NOT_APPLICABLE')))
+    # An UPDATE with zero affected rows still takes SQLite's single writer.
+    # Most resumed SKUs have no retired pages to modify.
+    for cursor in db.query(ScrapeCursor).filter(ScrapeCursor.sku == sku, legacy | individual):
+        cursor.completed = True
+        if cursor.kind not in OPERATIONAL_KINDS:
+            cursor.last_status = 'AUDIT_ONLY'
+            cursor.failure_reason = 'Registro de auditoria; não é uma página da fila.'
+        else:
+            cursor.last_status = 'NOT_APPLICABLE'
+            cursor.failure_reason = 'Anúncio individual já tratado pela coleta de produto.'
 
 
 def _page_batch(db, sku, store, kinds):
@@ -102,7 +106,8 @@ def pagination_key(url):
     return urlunparse(parsed._replace(path=parsed.path.rstrip('/') or '/',query=urlencode(query),fragment=''))
 
 
-def _advance(cursor, initial_url, fetch, progress):
+def _advance(cursor, initial_url, fetch, progress, *, pool=None, pending_reads=None, next_page=None):
+    check_cancelled()
     now = datetime.utcnow()
     if getattr(cursor, 'kind', None) == 'search' and cursor.next_url:
         from crawlers.paged_discovery import preserve_search_scope
@@ -126,7 +131,7 @@ def _advance(cursor, initial_url, fetch, progress):
         cursor.next_url = initial_url
         cursor.completed = False
         cursor.visited_urls = "[]"
-    from services.marketplace_intervention import suspension as pending,defer_access
+    from services.marketplace_intervention import suspension as pending
     storefront = getattr(cursor, 'kind', None) != 'indexed_search'
     access = pending(getattr(cursor, 'store', None)) if storefront else None
     if access:
@@ -165,18 +170,74 @@ def _advance(cursor, initial_url, fetch, progress):
     cursor.last_attempted_at = now
     if session is not None:
         session.commit()
-    items, next_url, success = [], None, False
-    if not failed_this_job:
+    # A next link published by the signed-in search already identifies the
+    # working transport. Avoid downloading an empty public shell on each page.
+    if (getattr(cursor, 'store', None) == 'shopee' and getattr(cursor, 'kind', None) == 'search'
+            and cursor.last_status == 'OK_BROWSER' and current_url != initial_url
+            and browser_available(current_url) and 'shopee' not in progress.get('browser_stores', ())
+            and progress.get('browser_attempts', 0) < BROWSER_ATTEMPTS_PER_RUN):
+        details = {}
         try:
-            items, next_url, success = fetch(current_url, diagnostics=diagnostics)
+            signed = fetch(current_url, diagnostics=details, use_browser=True)
         except Exception as exc:
-            diagnostics.update(status="PARSER_ERROR", reason=str(exc)[:300])
+            signed = ([], None, False)
+            details.update(status='PARSER_ERROR', reason=str(exc))
+        if signed[2] or details.get('status') != 'PARSER_ERROR':
+            return _complete_page(cursor, initial_url, current_url, now, fetch, progress, storefront,
+                                  signed, details, next_page, signed_read=True)
+        # Only a parsing failure warrants the second transport. Never navigate
+        # twice in the account for the same continuation in a single round.
+        progress['browser_attempts'] = progress.get('browser_attempts', 0) + 1
+        progress.setdefault('browser_stores', set()).add('shopee')
+        cursor.browser_attempted_at, cursor.browser_attempted_url = now, current_url
+        record_browser_result(current_url, 'PARSER_ERROR')
+    def read(url, store):
+        check_cancelled()
+        details = {}
+        try:
+            # The other storefront transports already reserve capacity. ML's
+            # public transport has its own session lock and also needs the global budget.
+            if pool is not None and store == 'mercado_livre':
+                with request_slot(store):
+                    access = pending(store)
+                    if access:
+                        return ([], None, False), dict(status="ACCESS_REQUIRED", reason=access["reason"])
+                    result = fetch(url, diagnostics=details)
+            else:
+                result = fetch(url, diagnostics=details)
+        except Exception as exc:
+            result = ([], None, False)
+            details.update(status="PARSER_ERROR", reason=str(exc)[:300])
+        return result, details
+
+    if pool is not None and not failed_this_job:
+        future = submit_in_context(pool, read, current_url, cursor.store)
+        def finish():
+            check_cancelled()
+            result, details = future.result()
+            return _complete_page(cursor, initial_url, current_url, now, fetch, progress, storefront, result, details, next_page)
+        pending_reads.append(finish)
+        return []
+    result = ([], None, False)
+    if not failed_this_job:
+        result, diagnostics = read(current_url, cursor.store)
+    return _complete_page(cursor, initial_url, current_url, now, fetch, progress, storefront, result, diagnostics, next_page)
+
+
+def _complete_page(cursor, initial_url, current_url, now, fetch, progress, storefront, result, diagnostics, next_page=None, *, signed_read=False):
+    from services.marketplace_intervention import defer_access, suspension
+    items, next_url, success = result
     cursor.last_attempted_at = now
-    used_browser = False
-    browser_checked=False
+    used_browser = signed_read and success
+    browser_checked = signed_read
     browser_site = cursor.store if storefront else ('external_index', cursor.store)
-    if not success and (
-        browser_available(current_url)
+    if signed_read:
+        progress['browser_attempts'] = progress.get('browser_attempts', 0) + 1
+        progress.setdefault('browser_stores', set()).add(browser_site)
+        cursor.browser_attempted_at, cursor.browser_attempted_url = now, current_url
+        record_browser_result(current_url, 'OK' if success else diagnostics.get('status'))
+    if not success and not signed_read and (
+        (not storefront or not suspension(cursor.store)) and browser_available(current_url)
         and diagnostics.get("status") != "SEARCH_MISMATCH"
         and progress.get("browser_attempts", 0) < BROWSER_ATTEMPTS_PER_RUN
         and browser_site not in progress.get("browser_stores", set())
@@ -226,6 +287,8 @@ def _advance(cursor, initial_url, fetch, progress):
         from services.marketplace_intervention import record_transport_recovery
         record_transport_recovery(cursor.store)
     cursor.last_status = "OK_BROWSER" if used_browser else "OK"
+    if next_url and next_page:
+        next_url = next_page(items, next_url)
     if next_url and getattr(cursor, 'kind', None) == 'search':
         from crawlers.paged_discovery import preserve_search_scope
         next_url = preserve_search_scope(initial_url, next_url)
@@ -262,8 +325,8 @@ def _asin(url):
     return match.group(1).upper() if match else None
 
 
-def enqueue_seller_offer_page(db, identity, store_key, candidate, batch=None):
-    if store_key not in MULTI_SELLER_STORES or not resolve_candidate(identity, candidate).accepted:
+def enqueue_seller_offer_page(db, identity, store_key, candidate, batch=None, *, match=None):
+    if store_key not in MULTI_SELLER_STORES or not (match or resolve_candidate(identity, candidate)).accepted:
         return None
     if not valid_product_url(candidate.get("url"), store_key):
         return None
@@ -281,23 +344,9 @@ def discover_html_pages(db, identity, store, timeout, progress=None):
 
     progress = progress if progress is not None else {}
     candidates = []
+    save_page = progress.get("save_page")
     batch = _page_batch(db, identity.sku, store_key, ("search", "seller_offers"))
-    for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]:
-        initial_url = search_url(store_key, term)
-        cursor = _cursor(db, identity.sku, store_key, "search", term, initial_url, batch)
-        def fetch(url, **kwargs):
-            items, following, ok = fetch_search_page(store_key, url, timeout, **kwargs)
-            if ok and following and term != identity.sku:
-                from services.specialty_search_index import covered_description_page
-                exact = batch.get(('search', identity.sku))
-                if (exact and exact.completed and exact.last_status in {'OK', 'OK_BROWSER'}
-                        and (not progress.get('collection_after') or exact.last_attempted_at
-                             and exact.last_attempted_at >= progress['collection_after'])
-                        and covered_description_page(store_key, identity, term, items, candidates, timeout)):
-                    following = None
-            return items, following, ok
-
-        page_items = _advance(cursor, initial_url, fetch, progress)
+    def accept_page(page_items):
         candidates.extend(page_items)
         if store_key == "amazon":
             for item in page_items:
@@ -307,6 +356,56 @@ def discover_html_pages(db, identity, store, timeout, progress=None):
         elif store_key in MULTI_SELLER_STORES:
             for item in page_items:
                 enqueue_seller_offer_page(db, identity, store_key, item, batch)
+        if save_page and page_items:
+            save_page(page_items)
+
+    def fetch(url, **kwargs):
+        return fetch_search_page(store_key, url, timeout, **kwargs)
+
+    def following_page(term, items, following):
+        from services.specialty_search_index import covered_description_page
+        exact = batch.get(('search', identity.sku))
+        if (term != identity.sku and exact and exact.completed and exact.last_status in {'OK', 'OK_BROWSER'}
+                and (not progress.get('collection_after') or exact.last_attempted_at
+                     and exact.last_attempted_at >= progress['collection_after'])
+                and covered_description_page(store_key, identity, term, items, candidates, timeout)):
+            return None
+        return following
+
+    terms = tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]
+    search_cursors = [(term, search_url(store_key, term)) for term in terms]
+    search_cursors = [(term, initial, _cursor(db, identity.sku, store_key, 'search', term, initial, batch))
+                      for term, initial in search_cursors]
+    if store_key == 'shopee':
+        # One signed-in search tab serves these terms. Finish an already
+        # started continuation before submitting another query to that tab.
+        search_cursors.sort(key=lambda entry: not (
+            not entry[2].completed and entry[2].last_status == 'OK_BROWSER'
+            and entry[2].next_url != entry[1]
+        ))
+    width = min(len(terms), progress.get('seller_page_workers', 1))
+    with ExitStack() as stack:
+        pool = None
+        if progress.get('parallel_pages') and width > 1 and store_key not in {'shopee', 'mercado_livre'}:
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=width, thread_name_prefix='public-search'))
+        pending = []
+        for term, initial, cursor in search_cursors:
+            if store_key == 'shopee' and store_key in progress.get('browser_stores', ()):
+                break
+            # Failed cursors can run a browser recovery. Finish earlier terms
+            # before applying its pagination or counting another browser attempt.
+            if cursor.last_status not in {None, 'OK', 'OK_BROWSER'}:
+                for finish in pending:
+                    accept_page(finish())
+                pending.clear()
+            items = _advance(cursor, initial, fetch, progress, pool=pool, pending_reads=pending,
+                             next_page=lambda rows, url, term=term: following_page(term, rows, url))
+            if items:
+                accept_page(items)
+        # Persist in query order so the exact SKU remains the reference for
+        # deciding whether a description has more useful pages.
+        for finish in pending:
+            accept_page(finish())
 
     if store_key == "amazon" or store_key in MULTI_SELLER_STORES:
         cutoff = datetime.utcnow() - REFRESH_AFTER
@@ -314,24 +413,37 @@ def discover_html_pages(db, identity, store, timeout, progress=None):
                and (not row.completed or row.updated_at and row.updated_at < cutoff)]
         # New cursors come after existing IDs with the same attempt timestamp.
         due.sort(key=lambda row: (row.last_attempted_at or datetime.min, row.id is None, row.id or 0))
-    if store_key == "amazon":
-        for cursor in _seller_page_batch(due, AMAZON_OFFER_PAGES_PER_RUN):
-            candidates.extend(_advance(
-                cursor, amazon_offer_url(cursor.key),
-                lambda url, asin=cursor.key, **kwargs: fetch_amazon_offer_page(
-                    asin, url, identity, timeout, **kwargs,
-                ),
-                progress,
-            ))
-    elif store_key in MULTI_SELLER_STORES:
-        for cursor in _seller_page_batch(due, SELLER_OFFER_PAGES_PER_RUN):
-            candidates.extend(_advance(
-                cursor, cursor.initial_url or cursor.next_url,
-                lambda url, **kwargs: fetch_seller_offer_page(
-                    store_key, url, identity, timeout, **kwargs,
-                ),
-                progress,
-            ))
+        width = progress.get("seller_page_workers", 1)
+        base_limit = AMAZON_OFFER_PAGES_PER_RUN if store_key == "amazon" else SELLER_OFFER_PAGES_PER_RUN
+        limit = base_limit * 4 if progress.get("parallel_pages") else base_limit
+        pages = _seller_page_batch(due, limit)
+        with ExitStack() as stack:
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=width)) if width > 1 and len(pages) > 1 else None
+            # One additional public read per worker can wait in the executor
+            # while the owner validates and commits the preceding page. Keep
+            # the account-backed marketplace on its existing access boundary.
+            window = 2 * width if pool and progress.get('parallel_pages') and store_key != 'mercado_livre' else width
+            for offset in range(0, len(pages), window):
+                pending_reads = []
+                for cursor in pages[offset:offset + window]:
+                    if store_key == "amazon":
+                        initial = amazon_offer_url(cursor.key)
+                        def fetch(url, asin=cursor.key, **kwargs):
+                            return fetch_amazon_offer_page(asin, url, identity, timeout, **kwargs)
+                    else:
+                        initial = cursor.initial_url or cursor.next_url
+                        def fetch(url, **kwargs):
+                            return fetch_seller_offer_page(store_key, url, identity, timeout, **kwargs)
+                    items = _advance(cursor, initial, fetch, progress, pool=pool, pending_reads=pending_reads)
+                    candidates.extend(items)
+                    if save_page and items:
+                        save_page(items)
+                # Only this thread owns the DB session and browser fallbacks.
+                for finish in pending_reads:
+                    items = finish()
+                    candidates.extend(items)
+                    if save_page and items:
+                        save_page(items)
 
     return candidates
 

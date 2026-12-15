@@ -61,8 +61,10 @@ def selected_item_id(url):
     return 'MLB'+match.group(1) if match else None
 
 
-def parse_primary(html,url,identity):
-    state=initial_state(html);components=state.get('components') or {}
+def parse_primary(html,url,identity,*,state=None):
+    if state is None:
+        state = initial_state(html)
+    components=state.get('components') or {}
     if not isinstance(components,dict):return None
     event=(components.get('track') or state.get('track') or {}).get('melidata_event',{}).get('event_data',{})
     item_id=event.get('item_id');seller=event.get('seller_name')

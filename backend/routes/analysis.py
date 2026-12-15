@@ -84,9 +84,12 @@ def history(start: date | None = None, end: date | None = None, skus: str = '',
 def comparison(dimension: str = 'source', left: str = '', right: str = '', skus: str = '',
                source: list[str] | None = Query(None), brand: list[str] | None = Query(None), export: bool = False,
                db: Session = Depends(get_db), start: date | None = None, end: date | None = None,
-               search: Annotated[str, Query(max_length=250)] = '', sku: Annotated[list[str] | None, Query()] = None):
+               search: Annotated[str, Query(max_length=250)] = '', sku: Annotated[list[str] | None, Query()] = None,
+               left_sku: str | None = None, right_sku: str | None = None):
     try:
-        result = compare_groups(db, dimension, left, right, [value.strip().upper() for value in sku] if sku else split_skus(skus), source, brand, start=start, end=end, search=search)
+        result = compare_groups(db, dimension, left, right, [value.strip().upper() for value in sku] if sku else split_skus(skus), source, brand, start=start, end=end, search=search,
+                                left_sku=left_sku.strip().upper() if left_sku else None,
+                                right_sku=right_sku.strip().upper() if right_sku else None)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     return excel(comparison_workbook(result), 'comparacao-lojas-marcas.xlsx') if export else result

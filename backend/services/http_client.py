@@ -94,10 +94,16 @@ def recover_public_html(response, url, timeout=15):
     from services.extraction_resources import remaining_request_time
     if remaining_request_time() is not None:
         return response
-    if response.status_code != 403 or (getattr(response, "headers", None) or {}).get("Retry-After"):
+    headers = getattr(response, "headers", None) or {}
+    if response.status_code != 403 or headers.get("Retry-After") or headers.get("WWW-Authenticate"):
         return response
     from urllib.parse import urlparse
-    if urlparse(url).scheme != "https":
+    address = urlparse(url)
+    host = (address.hostname or "").lower().rstrip(".")
+    account_stores = ("shopee.com.br", "mercadolivre.com.br", "mercadolibre.com")
+    if address.scheme != "https" or any(host == domain or host.endswith("." + domain) for domain in account_stores):
+        # These marketplaces have a separate authorized-session workflow.
+        # Report the original refusal to it without retrying an anonymous transport.
         return response
     try:
         from curl_cffi.requests import Session

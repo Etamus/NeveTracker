@@ -7,6 +7,7 @@ from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
+from dataclasses import dataclass
 import os
 import threading
 import time
@@ -34,6 +35,7 @@ _hardware = {'cpu_percent': 0.0, 'available_memory_mb': 0, 'logical_cpus': os.cp
 _sampled_at = 0.0
 _cpu_times = None
 _request_deadline = ContextVar('request_deadline', default=None)
+_request_stop = ContextVar('request_stop', default=None)
 _cancellation = ContextVar('extraction_cancellation', default=None)
 
 
@@ -69,16 +71,21 @@ def submit_in_context(pool, function, *args, **kwargs):
 
 
 @contextmanager
-def request_deadline(deadline):
+def request_deadline(deadline, *, stop=None):
     token = _request_deadline.set(deadline)
+    stop_token = _request_stop.set(stop or _request_stop.get())
     try:
         yield
     finally:
+        _request_stop.reset(stop_token)
         _request_deadline.reset(token)
 
 
 def remaining_request_time():
     check_cancelled()
+    stop = _request_stop.get()
+    if stop is not None and stop.is_set():
+        raise TimeoutError('Orçamento da consulta rápida encerrado.')
     deadline = _request_deadline.get()
     if deadline is None:
         return None
@@ -215,25 +222,54 @@ def optional_request_slot(key):
                 _release(key)
 
 
-@contextmanager
-def request_slot(key):
-    # A quoted task may call an HTTP transport; that nested call already owns a slot.
-    remaining_request_time()
-    owned = getattr(_local, 'keys', set())
-    if owned:
-        yield
-        return
+@dataclass
+class _Reservation:
+    key: str
+    held: bool = True
+
+
+def _acquire(key):
     with _condition:
+        remaining_request_time()
         while not _reserve(key):
             remaining = remaining_request_time()
             _condition.wait(min(.25, remaining) if remaining is not None else .25)
-    _local.keys = owned | {key}
+
+
+@contextmanager
+def _reserved_slot(key):
+    # Synchronous children borrow the reservation. A cross-domain child must
+    # give the parent slot back before waiting, including with a global cap of 1.
+    parent = getattr(_local, 'slot', None)
+    slot = _local.slot = _Reservation(key)
     try:
         check_cancelled()
         yield
     finally:
-        _local.keys = owned
-        _release(key)
+        _local.slot = parent
+        if slot.held:
+            _release(key)
+
+
+@contextmanager
+def request_slot(key):
+    remaining_request_time()
+    parent = getattr(_local, 'slot', None)
+    if parent and parent.held and parent.key == key:
+        yield
+        return
+    restore = parent is not None and parent.held
+    if restore:
+        _release(parent.key)
+        parent.held = False
+    try:
+        _acquire(key)
+        with _reserved_slot(key):
+            yield
+    finally:
+        if restore:
+            _acquire(parent.key)
+            parent.held = True
 
 
 def fair_map(function, values, key, workers=None):
@@ -247,14 +283,8 @@ def fair_map(function, values, key, workers=None):
     budget = effective_workers('quote_workers')
     count = max(1, min(workers or budget, budget))
     def run(value, resource):
-        owned = getattr(_local, 'keys', set())
-        _local.keys = owned | {resource}
-        try:
-            check_cancelled()
+        with _reserved_slot(resource):
             return function(value)
-        finally:
-            _local.keys = owned
-            _release(resource)
     with ThreadPoolExecutor(max_workers=count, thread_name_prefix='quote-io') as pool:
         running = {}
         while pending or running:

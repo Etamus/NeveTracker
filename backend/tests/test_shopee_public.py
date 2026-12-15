@@ -10,6 +10,15 @@ from crawlers.shopee import collect_shopee
 
 
 class ShopeePublicTests(unittest.TestCase):
+    @patch('services.shopee_public.collect_browser')
+    def test_browser_recovery_keeps_requested_shipping_destination(self, collect):
+        from services.playwright_fallback import collect_product_with_playwright
+        collect_product_with_playwright(self.source, self.identity, '01001000', 10, include_shipping=True)
+        collect.assert_called_once_with(self.source, self.identity, 10, postal_code='01001000')
+        collect.reset_mock()
+        collect_product_with_playwright(self.source, self.identity, '01001000', 10, include_shipping=False)
+        collect.assert_called_once_with(self.source, self.identity, 10, postal_code=None)
+
     def setUp(self):
         self.identity = ProductIdentity(sku='W10531315', brand='Whirlpool')
         self.source = SimpleNamespace(store='shopee', seller=None, shop_id=None, item_id=None,
@@ -97,6 +106,30 @@ class ShopeePublicTests(unittest.TestCase):
         self.source.seller = 'Shopee'
         result = parse_payload({'data': self.item}, self.source, self.identity)
         self.assertEqual(result['item']['seller'], 'Shopee Loja 42')
+
+    def test_anonymous_refusals_do_not_cache_empty_results_or_disable_the_account(self):
+        from scrapers import shopee as public
+        from cachetools import TTLCache
+        ok = Mock(status_code=200, headers={})
+        ok.json.return_value = {'items': [{'item_basic': self.item}]}
+        denied = Mock(status_code=403, headers={})
+        throttle = Mock(status_code=429, headers={'Retry-After':'240'})
+        public.cache.clear()
+        self.addCleanup(public.cache.clear)
+        with patch.object(public, '_retry_until', 0), patch.object(public, '_denied_queries', TTLCache(16,180)), patch.object(
+                public, 'monotonic', return_value=100) as clock, patch.object(public, 'create_resilient_session') as factory:
+            factory.return_value.get.side_effect = [ok,denied,ok,denied,throttle,ok,ok]
+            for query in ('sku-a','sku-a','sku-b','sku-c'):
+                self.assertEqual(public.scrape_shopee(query), [])
+            self.assertEqual(factory.call_count, 2)
+            clock.return_value = 281
+            self.assertEqual(public.scrape_shopee('sku-c'), [])
+            clock.return_value = 500
+            self.assertEqual(public.scrape_shopee('sku-c'), [])
+            self.assertEqual(factory.call_count, 3)
+            clock.return_value = 522
+            self.assertTrue(public.scrape_shopee('sku-c'))
+            self.assertEqual(factory.call_count, 4)
 
     @patch('scrapers.shopee.create_resilient_session')
     def test_quick_scraper_keeps_oos_and_closes_session(self, create_session):

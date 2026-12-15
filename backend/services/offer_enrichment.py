@@ -85,6 +85,8 @@ def _valid_price(value, reference):
 def _parse_payment_details(text, current_price):
     normalized = re.sub(r"\s+", " ", text or "")
     money = r"([\d.]+(?:\s*,\s*\d{2})?)"
+    installments = re.compile(rf"\b(\d{{1,2}})\s*[x×]\s*(?:de\s*)?R\$\s*{money}", re.I)
+    cash_text = installments.sub(" | ", normalized)
     cash_candidates = []
 
     patterns = (
@@ -94,28 +96,23 @@ def _parse_payment_details(text, current_price):
         rf"R\$\s*{money}[^R$]{{0,20}}(?:pix|boleto)",
     )
     for pattern in patterns:
-        for match in re.finditer(pattern, normalized, re.I):
+        for match in re.finditer(pattern, cash_text, re.I):
             candidate = _as_float(match.group(1))
             if _valid_price(candidate, current_price):
                 cash_candidates.append(candidate)
 
     cash_price = min(cash_candidates) if cash_candidates else current_price
     installment_candidates = []
-    for match in re.finditer(
-        rf"(?:R\$\s*{money}\s*)?(?:ou\s*)?(?:em\s*)?(\d{{1,2}})\s*x\s*(?:de\s*)?R\$\s*{money}",
-        normalized,
-        re.I,
-    ):
-        stated_total = _as_float(match.group(1)) if match.group(1) else None
-        count = int(match.group(2))
-        installment_value = _as_float(match.group(3))
-        total = stated_total or (count * installment_value if installment_value else None)
+    for match in installments.finditer(normalized):
+        count = int(match.group(1))
+        installment_value = _as_float(match.group(2))
+        total = count * installment_value if installment_value else None
         if count > 0 and _valid_price(total, cash_price or current_price):
             installment_candidates.append((total, count, installment_value))
 
     pix_pair = re.search(
         rf"R\$\s*{money}\s*(?:ou|por)\s*R\$\s*{money}\s*(?:via|no|com)\s+pix",
-        normalized,
+        cash_text,
         re.I,
     )
     if pix_pair:
@@ -153,8 +150,10 @@ def _parse_payment_details(text, current_price):
     }
 
 
-def _structured_offer(soup, item=None, url=""):
-    nodes = product_nodes(str(soup), url)
+def _structured_offer(soup, item=None, url="", *, html=None, nodes=None):
+    html = html if html is not None else str(soup)
+    if nodes is None:
+        nodes = product_nodes(html, url)
     products = [node for node in nodes if "Product" in types(node)]
     if item and products:
         sku = item.get("sku") or item.get("mpn") or item.get("model")
@@ -173,7 +172,7 @@ def _structured_offer(soup, item=None, url=""):
         if store and store['key'] in MANUFACTURER_STORES:
             from types import SimpleNamespace
             from scrapy.http import HtmlResponse
-            response = HtmlResponse(url=url, body=str(soup).encode('utf-8'), encoding='utf-8')
+            response = HtmlResponse(url=url, body=html.encode('utf-8'), encoding='utf-8')
             hydrated = selected_product(response, SimpleNamespace(store=store['key']), identity, store['label'])
             if hydrated:
                 product = hydrated
@@ -215,11 +214,11 @@ def _payment_scope_text(soup):
 def prepare_page_context(context, item):
     """Parse one freshly fetched offer once; destination simulations stay separate."""
     soup = BeautifulSoup(context['html'], 'html.parser')
-    selected = _structured_offer(soup, item, context['page_url'])
+    selected = _structured_offer(soup, item, context['page_url'], html=context['html'])
     from services.fulfillment import fulfillment_details
     return {**context, '_parsed': {
         'soup': soup, 'selected': selected, 'payment_text': _payment_scope_text(soup),
-        'fulfillment': fulfillment_details(context['html'], item.get('source') or '',
+        'fulfillment': fulfillment_details(soup, item.get('source') or '',
                                            item.get('seller') or item.get('store') or '') if selected[0] else {},
     }}
 
@@ -631,14 +630,32 @@ def _fetch_details_uncached(url, current_price, postal_code=None, item=None):
                 return _mercado_livre_shipping(session, url, postal_code)
             return {}
 
+        amazon = parsed.hostname in {'amazon.com.br', 'www.amazon.com.br'}
         prepared = context.get('_parsed') if reusable else None
-        soup = prepared['soup'] if prepared else BeautifulSoup(response.text, "html.parser")
-        _offer, ambiguous = prepared['selected'] if prepared else _structured_offer(soup, item, response.url or url)
+        commercial = context.get('commercial') if reusable and (amazon or parsed.hostname in LOJA_INTEGRADA_HOSTS) else None
+        if (not prepared and commercial and commercial['source'] == item.get('source')
+                and commercial['seller'] == (item.get('seller') or item.get('store'))):
+            prepared = {
+                'soup': None, 'payment_text': commercial['payment_text'],
+                'fulfillment': commercial['fulfillment'],
+                'selected': _structured_offer(None, item, context['page_url'],
+                                              html=context['html'], nodes=commercial['nodes']),
+            }
+        soup = prepared['soup'] if prepared else BeautifulSoup(response.text, "lxml" if amazon else "html.parser")
+        _offer, ambiguous = prepared['selected'] if prepared else _structured_offer(soup, item, response.url or url, html=response.text)
         if ambiguous:
             return {}
-        text = prepared['payment_text'] if prepared else _payment_scope_text(soup)
+        if amazon and soup is None:
+            payment = {}  # The same Amazon response already supplied the payment terms.
+        elif amazon:
+            from services.amazon_prices import amazon_installments, amazon_price
+            confirmed = offer_price(_offer) if _offer else amazon_price(soup, panel='product')
+            payment = amazon_installments(soup, confirmed, product=True) if confirmed and confirmed == current_price else {}
+        else:
+            text = prepared['payment_text'] if prepared else _payment_scope_text(soup)
+            payment = _parse_payment_details(text, offer_price(_offer) if _offer and offer_price(_offer) is not None else current_price)
         details = {
-            **_parse_payment_details(text, offer_price(_offer) if _offer and offer_price(_offer) is not None else current_price),
+            **payment,
             **_jsonld_offer_details(soup, item, postal_code, response.url or url, selected_offer=(_offer, ambiguous)),
         }
         if parsed.hostname in {'dufrio.com.br', 'www.dufrio.com.br'} and str(
@@ -651,7 +668,7 @@ def _fetch_details_uncached(url, current_price, postal_code=None, item=None):
                     details['payment_difference'] = round(max(0, details['installment_price'] - cash), 2)
         if item and _offer:
             from services.fulfillment import fulfillment_details
-            details.update(prepared['fulfillment'] if prepared else fulfillment_details(response.text, item.get('source') or '', item.get('seller') or item.get('store') or ''))
+            details.update(prepared['fulfillment'] if prepared else fulfillment_details(soup, item.get('source') or '', item.get('seller') or item.get('store') or ''))
 
         if postal_code:
             shipping = {}

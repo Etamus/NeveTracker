@@ -4,7 +4,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from threading import BoundedSemaphore
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.orm import Session
 
@@ -418,7 +418,7 @@ def _sortable_price(item):
     return float(value) if value is not None and offer_available(item) else float('inf')
 
 
-def _normalize_result(item, product_query, store_label=None):
+def _normalize_result(item, product_query, store_label=None, *, identity=None):
     from services.store_registry import excluded_store_url
     name = (item.get("name") or "").strip()
     url = (item.get("url") or "").strip()
@@ -436,7 +436,7 @@ def _normalize_result(item, product_query, store_label=None):
     if re.search(r'\b(?:garantia estendida|seguro garantia|servico de instalacao)\b', _normalize_text(name)):
         return None
 
-    if query_sku and not resolve_candidate(ProductIdentity(sku=query_sku, model=query_sku), item).accepted:
+    if query_sku and not resolve_candidate(identity or ProductIdentity(sku=query_sku, model=query_sku), item).accepted:
         return None
     if query_sku:
         sku = query_sku
@@ -485,24 +485,14 @@ def _normalize_result(item, product_query, store_label=None):
 
 
 def _offer_url_identity(url):
+    from services.product_sources import listing_parameters
     parsed_url = urlsplit(url)
-    identity_fields = {
-        "item_id", "wid", "pdp_filters", "offer_id", "oid", "seller", "seller_id",
-        "shop_id", "m", "smid", "variant", "skuid", "idsku", "sc",
-    }
-    if parsed_url.hostname in {"shopee.com.br", "www.shopee.com.br"}:
-        identity_fields.update({"model_id", "modelid", "variation_id", "variationid", "tier_index", "sku_id"})
-    identity_params = [
-        (key, value)
-        for key, value in parse_qsl(parsed_url.query, keep_blank_values=False)
-        if key.lower() in identity_fields
-    ]
     return urlunsplit(
         (
             parsed_url.scheme.lower(),
             parsed_url.netloc.lower(),
             parsed_url.path.rstrip("/"),
-            urlencode(sorted(identity_params)),
+            urlencode(sorted(listing_parameters(parsed_url))),
             "",
         )
     )
@@ -1052,6 +1042,10 @@ def _source_health(store_payloads):
 
 def build_summary_from_cached_results(available_results, product_query):
     store_payloads = []
+    by_source = {}
+    for product in available_results:
+        source = _normalize_text(product.get("source") or product.get("store"))
+        by_source.setdefault(source, []).append(product)
 
     for store_config in TARGET_STORES:
         source_names = {
@@ -1061,15 +1055,14 @@ def build_summary_from_cached_results(available_results, product_query):
                 for alias in store_config.get("aliases", [])
             ],
         }
-        store_products = sorted(
-            [
-                product
-                for product in available_results
-                if _normalize_text(product.get("source") or product.get("store"))
-                in source_names
-            ],
-            key=_sortable_price,
-        )
+        # Preserve input order on price ties, including stores with mixed aliases.
+        groups = [by_source[name] for name in source_names if name in by_source]
+        if len(groups) > 1:
+            products = [p for p in available_results
+                        if _normalize_text(p.get("source") or p.get("store")) in source_names]
+        else:
+            products = groups[0] if groups else ()
+        store_products = sorted(products, key=_sortable_price)
         best_product = store_products[0] if store_products else None
         cache_only = bool(store_products) and all(
             product.get("is_cached") for product in store_products
@@ -1170,6 +1163,8 @@ def _save_result(item, db: Session, *, observed_at=None):
 
     from services.price_observations import record_observation
     observation = record_observation(db, item, observed_at)
+    if item.get('_observation_run_start') and not item.get('is_cached') and observation is None:
+        return None
 
     if not existing_price:
         new_product = db.get(Product, scoped_product_id) if scoped_product_id is not None else None
@@ -1177,8 +1172,8 @@ def _save_result(item, db: Session, *, observed_at=None):
             new_product = Product(
                 name=item["name"],
                 brand=item["brand"],
-                category=item["category"],
-                image_url=item["image_url"],
+                category=item.get("category"),
+                image_url=item.get("image_url"),
                 sku=item.get("sku"),
             )
             db.add(new_product)
@@ -1203,8 +1198,8 @@ def _save_result(item, db: Session, *, observed_at=None):
     if product:
         product.name = item["name"]
         product.brand = item["brand"]
-        product.category = item["category"]
-        product.image_url = item["image_url"] or product.image_url
+        product.category = item.get("category") or product.category
+        product.image_url = item.get("image_url") or product.image_url
         product.sku = item.get("sku") or product.sku
 
     source = item.get("source") or item["store"]
@@ -1295,14 +1290,7 @@ def _cached_sku_observations(db, sku, preferred_zip=None, store_keys=None):
     from services.store_registry import find_target_store
     if store_keys is not None and not store_keys:
         return
-    known = db.query(KnownSku).filter(KnownSku.sku == sku).first()
-    identity = ProductIdentity(sku=sku, model=getattr(known, "model", None) or sku,
-                               ean=getattr(known,'ean',None),mpn=getattr(known,'mpn',None),
-                               name=getattr(known, "description", None), brand=getattr(known, "brand", None))
-    source_query = db.query(ProductSource).filter(ProductSource.sku == sku)
-    if store_keys is not None:
-        source_query = source_query.filter(ProductSource.store.in_(store_keys))
-    sources = {(source.url, source.seller): source for source in source_query}
+    sources = None
     from sqlalchemy.orm import aliased
     latest = aliased(PriceHistory)
     newest = db.query(latest.id).filter(latest.product_id == Product.id).order_by(
@@ -1326,6 +1314,15 @@ def _cached_sku_observations(db, sku, preferred_zip=None, store_keys=None):
             store = find_target_store(price.source or price.store)
             if not store or store['key'] not in store_keys or not valid_product_url(price.url, store['key']):
                 continue
+        if sources is None:
+            known = db.query(KnownSku).filter(KnownSku.sku == sku).first()
+            identity = ProductIdentity(sku=sku, model=getattr(known, 'model', None) or sku,
+                                       ean=getattr(known, 'ean', None), mpn=getattr(known, 'mpn', None),
+                                       name=getattr(known, 'description', None), brand=getattr(known, 'brand', None))
+            source_query = db.query(ProductSource).filter(ProductSource.sku == sku)
+            if store_keys is not None:
+                source_query = source_query.filter(ProductSource.store.in_(store_keys))
+            sources = {(source.url, source.seller): source for source in source_query}
         source = sources.get((_offer_url_identity(price.url), price.store))
         if source and source.validation_status in HIDDEN_CURRENT_SOURCE_STATUSES:
             continue

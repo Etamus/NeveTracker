@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import time
 
 from bs4 import BeautifulSoup
+from lxml import etree
 
 
 PROFILE_DIR = Path(__file__).resolve().parents[2] / ".tools" / "browser" / "mercado-livre"
@@ -87,12 +88,20 @@ def page_status(html, final_url, status_code=200):
         return "BLOCKED", f"HTTP {status_code}"
     if status_code != 200:
         return "HTTP_ERROR", f"HTTP {status_code}"
-    soup = BeautifulSoup(html or "", "html.parser")
-    text = soup.get_text(" ", strip=True)
-    if re.search(r"/gz/account-verification|/registration|/login(?:[/?]|$)", final_url, re.I) or re.search(
+    login = "LOGIN_REQUIRED", "Mercado Livre solicitou acesso a uma conta nesta sessao"
+    if re.search(r"/gz/account-verification|/registration|/login(?:[/?]|$)", final_url, re.I):
+        return login
+    try:
+        tree = etree.HTML(html or "")
+        nodes = tree.xpath('//text()[not(ancestor::script or ancestor::style or ancestor::template)]',
+                           smart_strings=False) if tree is not None else ()
+        text = " ".join(value.strip() for value in nodes if value.strip())
+    except (etree.LxmlError, ValueError):
+        text = BeautifulSoup(html or "", "html.parser").get_text(" ", strip=True)
+    if re.search(
         r"para continuar.{0,30}(?:acesse|entre|ingress|ingres).{0,15}(?:conta|cuenta)", text, re.I,
     ):
-        return "LOGIN_REQUIRED", "Mercado Livre solicitou acesso a uma conta nesta sessao"
+        return login
     if re.search(r"captcha|robot check|access denied|acesso negado|suspicious.traffic", text, re.I):
         return "BLOCKED", "Mercado Livre retornou verificacao em vez dos anuncios"
     if re.search(r"this page requires javascript|enable javascript|continuar.{0,20}javascript", text, re.I):

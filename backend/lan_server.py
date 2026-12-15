@@ -19,7 +19,7 @@ from services.auth_service import require_developer
 from services.backend_instance import PROJECT_ID
 
 HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization',
-               'te', 'trailer', 'transfer-encoding', 'upgrade', 'host', 'content-length'}
+               'te', 'trailer', 'transfer-encoding', 'upgrade'}
 
 
 class InterfaceFiles(StaticFiles):
@@ -64,7 +64,8 @@ def create_lan_app(directory, backend_url, transport=None):
     async def proxy(request: Request, path=''):
         # A fixed upstream and absolute path prevent user-controlled host routing.
         target = httpx.URL(backend_url).copy_with(path='/' + path.lstrip('/'), query=request.url.query.encode())
-        headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP_HEADERS]
+        headers = [(k, v) for k, v in request.headers.items()
+                   if k.lower() not in HOP_HEADERS and k.lower() not in ('host', 'content-length')]
         client = request.app.state.backend_client
         try:
             upstream = await client.send(client.build_request(request.method, target, headers=headers,

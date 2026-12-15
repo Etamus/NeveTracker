@@ -4,7 +4,7 @@ import { useAnchoredPopover } from "./useAnchoredPopover";
 
 const iso = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const dateOf = (value: string) => new Date(`${value}T12:00:00`);
-const label = (value: string) => value ? value.split("-").reverse().join("/") : "…";
+const label = (value: string) => value ? value.split("-").reverse().join("/") : "";
 
 /** Shared themed range picker. Draft dates are applied together, avoiding partial queries. */
 export default function DatePeriodSelect({ from, to, onChange, allowAll = true, maxDays, ariaLabel = "Período", compact = false, singleDay = false }: {

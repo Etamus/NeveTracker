@@ -1,0 +1,885 @@
+{
+  "data": "2026-12-02",
+  "cenario_operacional": {
+    "sku": "W10531315",
+    "rodadas": 137,
+    "segundos_ate_aguardar_shopee": 1705,
+    "status_ao_final": "cancelled",
+    "lojas_com_resultado": 11
+  },
+  "metodo": {
+    "referencia": "Cópia do backend presente no início desta intervenção, com as alterações locais do projeto.",
+    "isolamento": "SQLite temporário por benchmark. Clonagem seletiva somente leitura para o planejamento.",
+    "paginas": "Fila real do projeto e persistência SQLite. Transporte controlado com 40 ms por página de lojista.",
+    "replay": "Respostas arquivadas de Consul e Brastemp. O ensaio de 275 processa SKUs com três trabalhadores. O de 16 usa a fila. A assinatura agrupa a saída por SKU, loja, vendedor, URL, preço, estoque e campos de cotação retornados.",
+    "ao_vivo": "O painel de catálogos usa Consul e Brastemp. O painel de especialistas usa Dufrio, Friolar e Gold Service com HTTP público. Variações externas afetam as medições.",
+    "rapida_controlada": "Três fontes com latências controladas. Cada amostra contém segundos, número de lojas com oferta e número de lojas limitadas."
+  },
+  "paginas_de_lojistas": [
+    {
+      "pages": 48,
+      "enabled": false,
+      "seconds": 3.809840300003998,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 10,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 48,
+      "enabled": true,
+      "seconds": 2.532263300003251,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 3,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 1,
+      "enabled": true,
+      "seconds": 0.45059250001213513,
+      "requests": 1,
+      "observations": 1,
+      "rounds": 1,
+      "digest": "13c6bd9c344e2dd8f00724d8e4f450ae0ffbf0415b1f414e846bb4c088485b8a"
+    },
+    {
+      "pages": 1,
+      "enabled": false,
+      "seconds": 0.4574350999901071,
+      "requests": 1,
+      "observations": 1,
+      "rounds": 1,
+      "digest": "13c6bd9c344e2dd8f00724d8e4f450ae0ffbf0415b1f414e846bb4c088485b8a"
+    },
+    {
+      "pages": 16,
+      "enabled": false,
+      "seconds": 1.4842222000006586,
+      "requests": 16,
+      "observations": 16,
+      "rounds": 4,
+      "digest": "bde1890ca9bea8c425158e78e900dcbfecbb30fdd2287a72a19ac69655598ad4"
+    },
+    {
+      "pages": 16,
+      "enabled": true,
+      "seconds": 1.1132768999959808,
+      "requests": 16,
+      "observations": 16,
+      "rounds": 2,
+      "digest": "bde1890ca9bea8c425158e78e900dcbfecbb30fdd2287a72a19ac69655598ad4"
+    },
+    {
+      "pages": 48,
+      "enabled": true,
+      "seconds": 2.516540599986911,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 3,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 48,
+      "enabled": false,
+      "seconds": 3.6860054999997374,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 10,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 48,
+      "enabled": false,
+      "seconds": 3.8071687999763526,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 10,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 48,
+      "enabled": true,
+      "seconds": 2.6964877000136767,
+      "requests": 48,
+      "observations": 48,
+      "rounds": 3,
+      "digest": "abf05d6c2407c3674a2f96d4ae5e7f11a6bcb51ed81007a181ffb77c16ec510f"
+    },
+    {
+      "pages": 204,
+      "enabled": true,
+      "seconds": 12.760302899987437,
+      "requests": 204,
+      "observations": 204,
+      "rounds": 11,
+      "digest": "9596cdb2567ee7e7d579f318c29042a00d32b6f2f912d3cd93e93f35946dcd3e"
+    },
+    {
+      "pages": 204,
+      "enabled": false,
+      "seconds": 19.126840100012487,
+      "requests": 204,
+      "observations": 204,
+      "rounds": 41,
+      "digest": "9596cdb2567ee7e7d579f318c29042a00d32b6f2f912d3cd93e93f35946dcd3e"
+    },
+    {
+      "pages": 204,
+      "enabled": false,
+      "seconds": 17.747536500013666,
+      "requests": 204,
+      "observations": 204,
+      "rounds": 41,
+      "digest": "9596cdb2567ee7e7d579f318c29042a00d32b6f2f912d3cd93e93f35946dcd3e"
+    },
+    {
+      "pages": 204,
+      "enabled": true,
+      "seconds": 10.744512700010091,
+      "requests": 204,
+      "observations": 204,
+      "rounds": 11,
+      "digest": "9596cdb2567ee7e7d579f318c29042a00d32b6f2f912d3cd93e93f35946dcd3e"
+    }
+  ],
+  "replay_275": {
+    "precise": {
+      "before": {
+        "mediana_segundos": 15.738,
+        "amostras": [
+          {
+            "segundos": 15.636,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 17.226,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 15.84,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 15.423,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          }
+        ]
+      },
+      "after": {
+        "mediana_segundos": 15.926,
+        "amostras": [
+          {
+            "segundos": 16.312,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 15.03,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 15.837,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          },
+          {
+            "segundos": 16.015,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "598875072e05aab695b22036651baaf4f889e62c0964f833793b0532bb14d9cd"
+          }
+        ]
+      }
+    },
+    "quick": {
+      "before": {
+        "mediana_segundos": 6.96,
+        "amostras": [
+          {
+            "segundos": 6.974,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 7.05,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 6.945,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 6.63,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          }
+        ]
+      },
+      "after": {
+        "mediana_segundos": 7.197,
+        "amostras": [
+          {
+            "segundos": 6.89,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 7.266,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 7.149,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          },
+          {
+            "segundos": 7.244,
+            "skus": 275,
+            "observacoes": 226,
+            "assinatura_ofertas": "2f2d51ad971396a5ad4bcbe8245144d5f8cb7ad21b14d2edbde5a09ddcb064bf"
+          }
+        ]
+      }
+    }
+  },
+  "fila_replay_16": {
+    "precise": {
+      "before": {
+        "mediana_segundos": 1.982,
+        "amostras": [
+          {
+            "segundos": 1.995,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "29f5c4973187316c46631776dde7e45c9a058ebbf372ebddf60e21e10af5d72b"
+          },
+          {
+            "segundos": 1.969,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "29f5c4973187316c46631776dde7e45c9a058ebbf372ebddf60e21e10af5d72b"
+          }
+        ]
+      },
+      "after": {
+        "mediana_segundos": 1.77,
+        "amostras": [
+          {
+            "segundos": 1.83,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "29f5c4973187316c46631776dde7e45c9a058ebbf372ebddf60e21e10af5d72b"
+          },
+          {
+            "segundos": 1.71,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "29f5c4973187316c46631776dde7e45c9a058ebbf372ebddf60e21e10af5d72b"
+          }
+        ]
+      }
+    },
+    "quick": {
+      "before": {
+        "mediana_segundos": 0.861,
+        "amostras": [
+          {
+            "segundos": 0.89,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "47a1151c1d5a7d4347e76046f232d502ad88e117b2e5284eafba23ae27993123"
+          },
+          {
+            "segundos": 0.831,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "47a1151c1d5a7d4347e76046f232d502ad88e117b2e5284eafba23ae27993123"
+          }
+        ]
+      },
+      "after": {
+        "mediana_segundos": 0.886,
+        "amostras": [
+          {
+            "segundos": 0.976,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "47a1151c1d5a7d4347e76046f232d502ad88e117b2e5284eafba23ae27993123"
+          },
+          {
+            "segundos": 0.796,
+            "skus": 16,
+            "observacoes": 10,
+            "assinatura_ofertas": "47a1151c1d5a7d4347e76046f232d502ad88e117b2e5284eafba23ae27993123"
+          }
+        ]
+      }
+    }
+  },
+  "catalogos_ao_vivo_4": {
+    "before": [
+      {
+        "segundos": 11.416,
+        "skus": 4,
+        "observacoes": 3,
+        "assinatura_ofertas": "58572145246e90a40df6c2119946e9e471497df054415976045e69102b47aed7"
+      },
+      {
+        "segundos": 2.144,
+        "skus": 4,
+        "observacoes": 4,
+        "assinatura_ofertas": "82e94e4ebcc95caff9294dcb417d4ccf8385a70688177c007cc2cc524eb5df4f"
+      }
+    ],
+    "after": [
+      {
+        "segundos": 1.204,
+        "skus": 4,
+        "observacoes": 4,
+        "assinatura_ofertas": "82e94e4ebcc95caff9294dcb417d4ccf8385a70688177c007cc2cc524eb5df4f"
+      },
+      {
+        "segundos": 0.785,
+        "skus": 4,
+        "observacoes": 4,
+        "assinatura_ofertas": "82e94e4ebcc95caff9294dcb417d4ccf8385a70688177c007cc2cc524eb5df4f"
+      }
+    ]
+  },
+  "catalogos_ao_vivo_16": {
+    "before": [
+      {
+        "segundos": 3.765,
+        "skus": 16,
+        "observacoes": 10,
+        "assinatura_ofertas": "bcd81731a2afee7116d319c4f4d28c3326fe28e83ac05e6b1924bbc2956791ac"
+      },
+      {
+        "segundos": 11.05,
+        "skus": 16,
+        "observacoes": 9,
+        "assinatura_ofertas": "cea6ac6a73c04c48e2e0bb0cee81f2bcf62fce35fd0920720e862e981c3b43be"
+      }
+    ],
+    "after": [
+      {
+        "segundos": 6.726,
+        "skus": 16,
+        "observacoes": 10,
+        "assinatura_ofertas": "bcd81731a2afee7116d319c4f4d28c3326fe28e83ac05e6b1924bbc2956791ac"
+      },
+      {
+        "segundos": 3.055,
+        "skus": 16,
+        "observacoes": 10,
+        "assinatura_ofertas": "bcd81731a2afee7116d319c4f4d28c3326fe28e83ac05e6b1924bbc2956791ac"
+      }
+    ]
+  },
+  "especialistas_ao_vivo": {
+    "quick": {
+      "off": [
+        {
+          "segundos": 2.643,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "d86d07fc5fb5dce6215badc70213579d5c73aee00168acf8f913112238e50ebc"
+        },
+        {
+          "segundos": 3.028,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "d86d07fc5fb5dce6215badc70213579d5c73aee00168acf8f913112238e50ebc"
+        }
+      ],
+      "on": [
+        {
+          "segundos": 2.99,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "d86d07fc5fb5dce6215badc70213579d5c73aee00168acf8f913112238e50ebc"
+        },
+        {
+          "segundos": 2.473,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "d86d07fc5fb5dce6215badc70213579d5c73aee00168acf8f913112238e50ebc"
+        }
+      ]
+    },
+    "precise": {
+      "off": [
+        {
+          "segundos": 10.634,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "40e7ae904310502d1ed844c28fad1ca084db929b73d8a6f98894014cc580b92a"
+        },
+        {
+          "segundos": 10.504,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "40e7ae904310502d1ed844c28fad1ca084db929b73d8a6f98894014cc580b92a"
+        }
+      ],
+      "on": [
+        {
+          "segundos": 10.733,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "40e7ae904310502d1ed844c28fad1ca084db929b73d8a6f98894014cc580b92a"
+        },
+        {
+          "segundos": 10.456,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "40e7ae904310502d1ed844c28fad1ca084db929b73d8a6f98894014cc580b92a"
+        },
+        {
+          "segundos": 9.157,
+          "skus": 4,
+          "observacoes": 2,
+          "assinatura_ofertas": "40e7ae904310502d1ed844c28fad1ca084db929b73d8a6f98894014cc580b92a"
+        }
+      ]
+    }
+  },
+  "rapida_controlada": {
+    "old": {
+      "allfast": [
+        [
+          3.368,
+          3,
+          0
+        ],
+        [
+          0.106,
+          3,
+          0
+        ],
+        [
+          0.092,
+          3,
+          0
+        ]
+      ],
+      "slowtail": [
+        [
+          1.63,
+          3,
+          0
+        ],
+        [
+          1.632,
+          3,
+          0
+        ],
+        [
+          1.622,
+          3,
+          0
+        ]
+      ],
+      "onlyslow": [
+        [
+          1.622,
+          1,
+          0
+        ],
+        [
+          1.623,
+          1,
+          0
+        ],
+        [
+          1.63,
+          1,
+          0
+        ]
+      ]
+    },
+    "current": {
+      "allfast": [
+        [
+          3.388,
+          3,
+          0
+        ],
+        [
+          0.102,
+          3,
+          0
+        ],
+        [
+          0.092,
+          3,
+          0
+        ]
+      ],
+      "slowtail": [
+        [
+          0.494,
+          2,
+          1
+        ],
+        [
+          0.487,
+          2,
+          1
+        ],
+        [
+          0.482,
+          2,
+          1
+        ]
+      ],
+      "onlyslow": [
+        [
+          1.628,
+          1,
+          0
+        ],
+        [
+          1.628,
+          1,
+          0
+        ],
+        [
+          1.62,
+          1,
+          0
+        ]
+      ]
+    }
+  },
+  "planejamento_3_rodadas": {
+    "before": [
+      {
+        "sku": "W10531315",
+        "cycle": 0,
+        "seconds": 2.3425597999885213,
+        "sql": {
+          "SELECT": 401,
+          "UPDATE": 6
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 0,
+        "seconds": 0.07324040000094101,
+        "sql": {
+          "SELECT": 36,
+          "UPDATE": 5
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 0,
+        "seconds": 0.17032859998289496,
+        "sql": {
+          "SELECT": 127,
+          "UPDATE": 5
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 0,
+        "seconds": 0.13929960000677966,
+        "sql": {
+          "SELECT": 61,
+          "UPDATE": 5
+        },
+        "sources": 52,
+        "more": true
+      },
+      {
+        "sku": "W10531315",
+        "cycle": 1,
+        "seconds": 0.5741676000179723,
+        "sql": {
+          "SELECT": 401,
+          "UPDATE": 4
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 1,
+        "seconds": 0.10181449999799952,
+        "sql": {
+          "SELECT": 36,
+          "UPDATE": 4
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 1,
+        "seconds": 0.18033779997495003,
+        "sql": {
+          "SELECT": 127,
+          "UPDATE": 4
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 1,
+        "seconds": 0.1212731999985408,
+        "sql": {
+          "SELECT": 61,
+          "UPDATE": 4
+        },
+        "sources": 52,
+        "more": true
+      },
+      {
+        "sku": "W10531315",
+        "cycle": 2,
+        "seconds": 0.4826068000111263,
+        "sql": {
+          "SELECT": 401,
+          "UPDATE": 4
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 2,
+        "seconds": 0.07465870000305586,
+        "sql": {
+          "SELECT": 36,
+          "UPDATE": 4
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 2,
+        "seconds": 0.1666024000151083,
+        "sql": {
+          "SELECT": 127,
+          "UPDATE": 4
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 2,
+        "seconds": 0.10326609999174252,
+        "sql": {
+          "SELECT": 61,
+          "UPDATE": 6
+        },
+        "sources": 52,
+        "more": true
+      }
+    ],
+    "after": [
+      {
+        "sku": "W10531315",
+        "cycle": 0,
+        "seconds": 2.013925700011896,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 6
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 0,
+        "seconds": 0.06784520001383498,
+        "sql": {
+          "SELECT": 31,
+          "UPDATE": 7
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 0,
+        "seconds": 0.12676010001450777,
+        "sql": {
+          "SELECT": 28,
+          "UPDATE": 5
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 0,
+        "seconds": 0.10974790001637302,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 5
+        },
+        "sources": 52,
+        "more": true
+      },
+      {
+        "sku": "W10531315",
+        "cycle": 1,
+        "seconds": 0.1640367999789305,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 4
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 1,
+        "seconds": 0.035910199978388846,
+        "sql": {
+          "SELECT": 14,
+          "UPDATE": 4
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 1,
+        "seconds": 0.06073689999175258,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 4
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 1,
+        "seconds": 0.049944099999265745,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 4
+        },
+        "sources": 52,
+        "more": true
+      },
+      {
+        "sku": "W10531315",
+        "cycle": 2,
+        "seconds": 0.15839220001362264,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 4
+        },
+        "sources": 392,
+        "more": true
+      },
+      {
+        "sku": "W11199342",
+        "cycle": 2,
+        "seconds": 0.030705600016517565,
+        "sql": {
+          "SELECT": 9,
+          "UPDATE": 3
+        },
+        "sources": 27,
+        "more": true
+      },
+      {
+        "sku": "W11647660",
+        "cycle": 2,
+        "seconds": 0.06120100000407547,
+        "sql": {
+          "SELECT": 21,
+          "UPDATE": 4
+        },
+        "sources": 118,
+        "more": true
+      },
+      {
+        "sku": "BWF18AB",
+        "cycle": 2,
+        "seconds": 0.06456499997875653,
+        "sql": {
+          "SELECT": 23,
+          "UPDATE": 6
+        },
+        "sources": 52,
+        "more": true
+      }
+    ]
+  },
+  "acesso_publico": [
+    {
+      "store": "magalu",
+      "sku": "W10531315",
+      "status": 200,
+      "blocked": true
+    },
+    {
+      "store": "mercado_livre",
+      "sku": "W10531315",
+      "status": 403,
+      "blocked": true
+    },
+    {
+      "store": "amazon",
+      "sku": "W10531315",
+      "status": 200,
+      "blocked": false
+    },
+    {
+      "store": "amazon",
+      "sku": "W10531315",
+      "status": 200,
+      "blocked": false
+    },
+    {
+      "store": "amazon",
+      "sku": "W10531315",
+      "status": 503,
+      "blocked": true
+    }
+  ],
+  "limites": [
+    "A Shopee permaneceu pendente de acesso. O anúncio testado no Mercado Livre retornou HTTP 403.",
+    "Os resultados não medem a duração de uma extração completa das 275 SKUs em todas as lojas ao vivo.",
+    "O modo rápido pode encerrar antes de um lojista lento após confirmar ofertas em duas lojas e receber pelo menos dois terços das respostas."
+  ]
+}

@@ -18,6 +18,26 @@ from services import extraction_resources as resources
 
 
 class ExtractionAccelerationTests(unittest.TestCase):
+    def test_concurrent_first_use_initializes_one_control_row(self):
+        from services.crawler_control import _get_stored_control
+        with self.sessions.begin() as db:
+            db.query(CrawlerControl).delete()
+        barrier = threading.Barrier(2)
+        def before_insert(conn, cursor, sql, params, context, many):
+            if sql.lower().startswith('insert into crawler_control'):
+                barrier.wait(timeout=5)
+        event.listen(self.engine, 'before_cursor_execute', before_insert)
+        try:
+            def initialize(_):
+                with self.sessions() as db:
+                    return _get_stored_control(db).id
+            with ThreadPoolExecutor(2) as workers:
+                self.assertEqual(list(workers.map(initialize, range(2))), [1, 1])
+        finally:
+            event.remove(self.engine, 'before_cursor_execute', before_insert)
+        with self.sessions() as db:
+            self.assertEqual(db.query(CrawlerControl).count(), 1)
+
     def test_initial_shopee_only_batch_reuses_one_session_without_competition(self):
         state = {'active': 0, 'peak': 0}
         lock = threading.Lock()

@@ -3,7 +3,7 @@ import json
 import re
 import time
 from datetime import datetime,timezone
-from urllib.parse import quote_plus,urlsplit
+from urllib.parse import parse_qs, quote_plus, urlencode, urlsplit
 import requests
 
 
@@ -12,9 +12,34 @@ def search_url(store,sku):
     return 'https://lista.mercadolivre.com.br/'+quote_plus(sku.lower())
 
 
+def _shopee_search_target(url):
+    parts = urlsplit(url or '')
+    if parts.scheme != 'https' or parts.hostname not in {'shopee.com.br','www.shopee.com.br'} or parts.path.rstrip('/') != '/search':
+        return None
+    query = parse_qs(parts.query)
+    term = (query.get('keyword') or [''])[0].strip()
+    page = (query.get('page') or ['0'])[0]
+    if not term or not page.isascii() or not page.isdecimal() or len(page) > 9:
+        return None
+    return term, int(page)
+
+
 def evidence(store,page,sku,required_url=None,since=None):
     if store=='shopee':
         from services.shopee_live_search import read_state,matching_keyword
+        from services.shopee_public import item_ids
+        expected = item_ids(required_url)
+        if all(expected):
+            raw = page.call('Runtime.evaluate', expression=r"""JSON.stringify({
+                url:location.href, title:document.querySelector('h1')?.innerText,
+                observed:Math.max(performance.timeOrigin,...performance.getEntriesByType('resource')
+                    .filter(r=>r.name.includes('/api/v4/pdp/')).map(r=>performance.timeOrigin+r.responseEnd)),
+                blocked:/verifique sua identidade|atividade incomum|captcha/i.test(document.body?.innerText||''),
+                commercial:/adicionar ao carrinho|comprar agora|produto esgotado|sem estoque/i.test(document.body?.innerText||'')
+            })""", returnByValue=True)
+            product = json.loads(raw.get('result',{}).get('value') or '{}')
+            return bool(item_ids(product.get('url')) == expected and product.get('title') and product.get('commercial')
+                        and not product.get('blocked') and (not since or product.get('observed',0) >= datetime.fromisoformat(since).timestamp()*1000))
         state=read_state(page)
         if urlsplit(state.get('url','')).hostname not in {'shopee.com.br','www.shopee.com.br'}:return False
         if since and state.get('observed_at',0)<datetime.fromisoformat(since).timestamp()*1000:return False
@@ -24,8 +49,11 @@ def evidence(store,page,sku,required_url=None,since=None):
             name=item.get('name') or (row.get('item_card_displayed_asset') or {}).get('name')
             return bool(name and resolve_candidate(ProductIdentity(sku=sku,model=sku),{'name':name}).accepted)
         relevant=any(matching_row(row) for row in state.get('rows') or [])
-        results_loaded = (state.get('result_term') or '').strip().casefold() == sku.strip().casefold()
-        return bool(not state.get('blocked') and matching_keyword(state.get('url',''),sku)
+        term, index = _shopee_search_target(required_url) or (sku, 0)
+        actual_page = str(state.get('current') or '1').strip()
+        results_loaded = (state.get('result_term') or '').strip().casefold() == term.strip().casefold()
+        return bool(not state.get('blocked') and (not required_url or actual_page == str(index + 1))
+                    and matching_keyword(state.get('url',''),term)
                     and (results_loaded or relevant or state.get('empty')))
     result=page.call('Runtime.evaluate',expression="JSON.stringify({url:location.href,observed_at:performance.timeOrigin,html:document.documentElement.outerHTML,title:document.querySelector('h1.ui-pdp-title')?.innerText,cards:document.querySelectorAll('.poly-card,.ui-search-layout__item').length,text:document.body?.innerText||''})",returnByValue=True)
     state=json.loads(result.get('result',{}).get('value') or '{}')
@@ -49,6 +77,29 @@ def validate_account(store):
     from services.shopee_page_transport import CDP
     from playwright.sync_api import sync_playwright
     profile,_,label,_=configuration(store);request=pending(store) or {};sku=request.get('sku') or 'BLF61AR';url=search_url(store,sku)
+    from services.shopee_public import item_ids
+    product_check = store=='shopee' and all(item_ids(request.get('url')))
+    search_checkpoint = _shopee_search_target(request.get('url')) if store == 'shopee' else None
+    if product_check:
+        shop, item = item_ids(request['url'])
+        url = f'https://shopee.com.br/product/{shop}/{item}'
+    elif search_checkpoint:
+        term, index = search_checkpoint
+        query = {'keyword':term}
+        if index:
+            query['page'] = str(index)
+        url = 'https://shopee.com.br/search?' + urlencode(query)
+    def verified(target):
+        if product_check:
+            # A product tab cannot drive search pagination. Keep the last
+            # authorized search tab when releasing a product-page checkpoint.
+            from services.marketplace_session import metadata_file
+            try: target = json.loads(metadata_file(store).read_text(encoding='utf-8')).get('search_target_id')
+            except (OSError, ValueError): target = None
+        # The queue can wake in another process immediately. Publish the end
+        # of the interactive login lease before making the checkpoint runnable.
+        set_status(store,'connected','Acesso verificado. As pendências desta loja serão retomadas automaticamente.')
+        release(store,target)
     if store=='mercado_livre' and request.get('url'):
         from services.mercado_livre_browser import allowed_url
         if allowed_url(request['url']):url=request['url']
@@ -56,6 +107,14 @@ def validate_account(store):
     started_at=datetime.fromisoformat(since).astimezone(timezone.utc).replace(tzinfo=None)
     browser=page=None
     try:
+        if store == 'shopee' and request.get('url'):
+            from services.marketplace_session import browser_endpoint
+            endpoint = browser_endpoint(store)
+            if endpoint:
+                target = _verified_other_tab(endpoint, None, store, sku, request['url'], since)
+                if target and pending(store) == request and enabled(store):
+                    verified(target)
+                    return
         with sync_playwright() as runtime:endpoint=launch_account_browser(runtime,store,url)
         browser=CDP(requests.get(endpoint+'/json/version',timeout=3).json()['webSocketDebuggerUrl'])
         tabs=requests.get(endpoint+'/json/list',timeout=3).json()
@@ -71,7 +130,8 @@ def validate_account(store):
         tab=next(tab for tab in requests.get(endpoint+'/json/list',timeout=3).json() if tab['id']==target)
         page=CDP(tab['webSocketDebuggerUrl'])
         if store=='mercado_livre':page.call('Page.navigate',url=url)
-        set_status(store,'waiting',f'Conclua o login ou a verificação e pesquise {sku} na janela de {label}. A extração das outras lojas continua.')
+        action = f'confira o anúncio de {sku}' if product_check else f'confira a busca de {sku} na página aberta'
+        set_status(store,'waiting',f'Conclua o login ou a verificação e {action} na janela de {label}. A extração das outras lojas continua.')
         deadline=time.monotonic()+1800
         next_tab_check=time.monotonic()+3
         while time.monotonic()<deadline:
@@ -81,12 +141,12 @@ def validate_account(store):
                 return
             try:
                 if evidence(store,page,sku,request.get('url'),since):
-                    release(store,target);set_status(store,'connected','Acesso verificado. As pendências desta loja serão retomadas automaticamente.');return
+                    verified(target);return
                 if time.monotonic()>=next_tab_check:
                     next_tab_check=time.monotonic()+3
                     other=_verified_other_tab(endpoint,target,store,sku,request.get('url'),since)
                     if other:
-                        release(store,other);set_status(store,'connected','Acesso verificado. As pendências desta loja serão retomadas automaticamente.');return
+                        verified(other);return
             except Exception:
                 # Login may replace the original tab. Only inspect tabs from
                 # this store in its isolated browser, never the user's profile.
@@ -106,7 +166,9 @@ def validate_account(store):
                 confirmed = confirmed or _finish.get(store,False)
                 _finish[store]=False
             if confirmed:
-                set_status(store,'waiting',f'A busca por {sku} ainda não foi confirmada. Conclua a verificação que aparecer e pesquise esse código na janela de {label}.')
+                message = (f'Abra o anúncio de {sku} na janela de {label} e conclua a verificação que aparecer.'
+                           if product_check else f'A busca de {sku} ainda não foi confirmada. Conclua a verificação na página aberta de {label}.')
+                set_status(store,'waiting',message)
             time.sleep(1)
         set_status(store,'closed','A validação continua pendente. Abra a loja novamente quando puder concluir.')
     except DesktopUnavailable as exc:set_status(store,'error',str(exc))

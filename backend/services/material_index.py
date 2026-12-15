@@ -1,7 +1,21 @@
 """One material index shared by management, selectors and saved-offer views."""
 from sqlalchemy import select, union, func, or_, exists
 import re
-from models.product import KnownSku, Product, PriceHistory, ProductSource, LeadTimeQuote
+from models.product import KnownSku, Product, PriceHistory, ProductSource, LeadTimeQuote, OfferObservation
+
+
+def registered_material(db, sku):
+    """An empty quote at this destination does not make the material new."""
+    if not sku:
+        return False
+    columns = (KnownSku.sku, Product.sku, ProductSource.sku, LeadTimeQuote.sku, OfferObservation.sku)
+    if db.query(or_(*(exists().where(column == sku) for column in columns))).scalar():
+        return True
+    # Old imports can store the material only in the title, even when every
+    # price belongs to another postal code. Match the same code as saved search.
+    from services.scraper_service import _primary_sku
+    titles = db.query(Product.name).filter(Product.sku.is_(None), Product.name.contains(sku, autoescape=True))
+    return any(_primary_sku(name) == sku for (name,) in titles)
 
 
 def material_query(db, search=''):

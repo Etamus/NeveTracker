@@ -60,6 +60,29 @@ class ExtractionQueueTests(unittest.TestCase):
         self.assertEqual((options['mode'], options['stores']), ('quick', ['dufrio']))
         options = extraction_queue._mark_item_running(job['id'], ids[priority])
         self.assertEqual((options['mode'], set(options['stores'])), ('precise', {'magalu', 'dufrio'}))
+
+    def test_unread_shopee_checkpoint_only_marks_current_search_incomplete(self):
+        from models.product import ScrapeCursor
+        from datetime import timedelta
+        current, historical = self._skus(2)
+        job = extraction_queue.enqueue_extraction_job([current, historical], mode='precise', stores=['shopee'])
+        for sku in (current, historical):
+            with self.session_factory() as db:
+                item = db.query(ExtractionJobItem).filter_by(job_id=job['id'], sku=sku).one()
+                item_id = item.id
+                attempted = db.get(ExtractionJob, job['id']).created_at
+                if sku == historical:
+                    attempted -= timedelta(days=1)
+                db.add(ScrapeCursor(sku=sku, store='shopee', kind='search', key=sku,
+                                    next_url='https://shopee.com.br/search', completed=False,
+                                    last_attempted_at=attempted, last_status='PARSER_ERROR'))
+                db.commit()
+            extraction_queue._mark_item_running(job['id'], item_id)
+            status = extraction_queue._finish_item(job['id'], item_id, {'status':'updated', 'results_count':2})
+            self.assertEqual(status, 'error' if sku == current else 'updated')
+            with self.session_factory() as db:
+                self.assertEqual(db.get(ExtractionJobItem, item_id).results_count, 2)
+        self.assertEqual(extraction_queue._finish_or_requeue_job(job['id']), 'completed_with_errors')
     def test_observed_material_progress_uses_only_requested_skus_stores_and_postals(self):
         from services.scraper_service import _save_result
         sku=self._skus(1)[0]
@@ -192,7 +215,7 @@ class ExtractionQueueTests(unittest.TestCase):
             return {**self._processor(sku,options),'_waiting_stores':['shopee','mercado_livre'] if initial else [],
                     '_offers':[dict(sku=sku,source=store,store=store,url='https://example.test/'+store,destination_zip='01002020')]}
         extraction_queue.configure_extraction_processor(process)
-        job=extraction_queue.enqueue_extraction_job(self._skus(3),mode='precise',stores=['brastemp','mercado_livre','shopee'])
+        job=extraction_queue.enqueue_extraction_job(self._skus(3),mode='precise',stores=['brastemp','mercado_livre','shopee'],owner_user_id=7)
         for _ in range(3):extraction_queue._process_job_batch(job['id'])
         result=extraction_queue.get_extraction_job(job['id'],include_items=True)
         self.assertEqual(result['status'],'waiting_access');self.assertEqual(result['waiting_skus'],3)
@@ -202,6 +225,9 @@ class ExtractionQueueTests(unittest.TestCase):
         extraction_queue._recover_interrupted_jobs()
         self.assertIsNone(extraction_queue._next_job_id())
         _write(_path('mercado_livre','access-request'),{'status':'verified'})
+        self.assertEqual(extraction_queue.get_extraction_job(job['id'])['status'], 'paused')
+        self.assertIsNone(extraction_queue._next_job_id())
+        extraction_queue.set_extraction_paused(job['id'],7,False)
         self.assertEqual(extraction_queue._next_job_id(),job['id'])
         for _ in range(3):extraction_queue._process_job_batch(job['id'])
         self.assertEqual([stores for _,stores in calls[3:]], [['mercado_livre']]*3)
@@ -402,6 +428,20 @@ class ExtractionQueueTests(unittest.TestCase):
         self.assertEqual(completed["items"][0]["status"], "updated")
         self.assertEqual(calls, [1, 2])
 
+    def test_single_marketplace_sku_keeps_its_slice_when_no_other_sku_is_waiting(self):
+        from models.product import CrawlerControl
+        calls = []
+        def process(sku, options):
+            calls.append(options['attempt'])
+            return {**self._processor(sku, options), 'status': 'partial' if len(calls) < 3 else 'updated'}
+        with self.session_factory() as db:
+            db.add(CrawlerControl(id=1, precise_parallel_pages=True))
+            db.commit()
+        extraction_queue.configure_extraction_processor(process)
+        job = extraction_queue.enqueue_extraction_job(self._skus(1), mode='precise', stores=['mercado_livre'])
+        self.assertEqual(extraction_queue._process_job_batch(job['id']), 'completed')
+        self.assertEqual(calls, [1, 2, 3])
+
     def test_large_precise_job_increments_completed_skus_early(self):
         def processor(sku, options):
             return {
@@ -522,8 +562,8 @@ class ExtractionQueueTests(unittest.TestCase):
         self.assertEqual(cancelled["processed_skus"], 0)
         self.assertTrue(all(item["status"] == "cancelled" for item in cancelled["items"]))
 
-    def test_recovers_running_job_after_restart(self):
-        created = extraction_queue.enqueue_extraction_job(self._skus(2))
+    def test_recovers_running_job_as_paused_after_restart(self):
+        created = extraction_queue.enqueue_extraction_job(self._skus(2), owner_user_id=7)
         db = self.session_factory()
         try:
             job = db.query(ExtractionJob).filter(ExtractionJob.id == created["id"]).one()
@@ -543,9 +583,21 @@ class ExtractionQueueTests(unittest.TestCase):
         extraction_queue._recover_interrupted_jobs()
         recovered = extraction_queue.get_extraction_job(created["id"], include_items=True)
 
-        self.assertEqual(recovered["status"], "queued")
+        self.assertEqual(recovered["status"], "paused")
         self.assertIsNone(recovered["current_sku"])
         self.assertEqual(recovered["items"][0]["status"], "queued")
+        self.assertIsNone(extraction_queue._next_job_id())
+        extraction_queue.set_extraction_paused(created["id"], 7, False)
+        self.assertEqual(extraction_queue._next_job_id(), created["id"])
+
+    def test_administrator_can_resume_unowned_legacy_job(self):
+        created = extraction_queue.enqueue_extraction_job(self._skus(1))
+        extraction_queue._recover_interrupted_jobs()
+        with self.assertRaises(HTTPException) as denied:
+            extraction_queue.set_extraction_paused(created["id"], 7, False)
+        self.assertEqual(denied.exception.status_code, 403)
+        resumed = extraction_queue.set_extraction_paused(created["id"], 8, False, can_manage_unowned=True)
+        self.assertEqual(resumed["status"], "queued")
 
     def test_active_queue_protects_sku_from_deletion(self):
         sku = "W10531315"

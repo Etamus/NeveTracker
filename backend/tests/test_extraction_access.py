@@ -67,6 +67,9 @@ class ExtractionAccessTests(unittest.TestCase):
         a=self.client.post('/products/extraction-jobs',headers=self.headers('ALICE'),json={'skus':['W11509387']})
         self.assertEqual(a.status_code,200,a.text);job=a.json()
         self.assertEqual(job['owner_user_id'],self.tokens['ALICE'][0])
+        visible = self.client.get('/products/extraction-jobs/active', headers=self.headers('BOB'))
+        self.assertEqual(visible.status_code, 200)
+        self.assertEqual(visible.json()['job']['id'], job['id'])
         self.assertEqual(self.client.post('/products/extraction-jobs/'+job['id']+'/cancel',headers=self.headers('BOB')).status_code,403)
         busy=self.client.post('/products/extraction-jobs',headers=self.headers('BOB'),json={'skus':['W11199342']})
         self.assertEqual(busy.status_code,409,busy.text)
@@ -221,22 +224,18 @@ class ExtractionAccessTests(unittest.TestCase):
                 self.assertEqual(item['last_update'], stamp.isoformat())
                 start.assert_not_called()
                 start.return_value = 42
-                typed = self.client.get('/products/search', params=params, headers=headers).json()
-                item, = typed['results']
-                self.assertEqual((item['destination_zip'], item['shipping_cost'], item['logistics_captured_at']),
-                                 ('01001000', 0, stamp.isoformat()))
-                if name in ('VIEWER', 'BOB'):
-                    shown = datetime.fromisoformat(item['last_update'].replace('Z', '+00:00'))
-                    self.assertLess(abs(datetime.now(shown.tzinfo).timestamp() - shown.timestamp()), 10)
-                else:
-                    self.assertEqual(item['last_update'], stamp.isoformat())
-                if name in ('ADMIN_A', 'ALICE'):
-                    start.assert_called_once_with('W11509387', 'W11509387', ['01001000'], self.tokens[name][0])
-                    self.assertEqual(typed['lookup_id'], 42)
-                else:
+                for query in ('W11509387', 'Filtro'):
+                    typed = self.client.get('/products/search', params={**params, 'q': query}, headers=headers).json()
+                    item, = typed['results']
+                    self.assertEqual((item['destination_zip'], item['shipping_cost'], item['logistics_captured_at']),
+                                     ('01001000', 0, stamp.isoformat()))
+                    if name == 'BOB':
+                        shown = datetime.fromisoformat(item['last_update'].replace('Z', '+00:00'))
+                        self.assertLess(abs(datetime.now(shown.tzinfo).timestamp() - shown.timestamp()), 10)
+                    else:
+                        self.assertEqual(item['last_update'], stamp.isoformat())
                     start.assert_not_called()
                     self.assertIsNone(typed['lookup_id'])
-                start.reset_mock()
         with self.sessions() as db:
             self.assertEqual(db.query(PriceHistory).count(), 2)
             self.assertEqual(db.query(OfferObservation).count(), 0)
@@ -301,14 +300,40 @@ class ExtractionAccessTests(unittest.TestCase):
                 signal.assert_called_once_with(8083)
                 signal.reset_mock()
 
-    def test_missing_navbar_sku_for_guests_governors_and_viewers_never_collects(self):
-        for name in (None, 'BOB', 'VIEWER'):
-            res = self.client.get('/products/search?q=ProdutoNovo', headers=self.headers(name) if name else {})
+    def test_missing_navbar_sku_for_guests_and_viewers_never_collects(self):
+        for name in (None, 'VIEWER'):
+            res = self.client.get('/products/search?q=W12345678', headers=self.headers(name) if name else {})
             self.assertEqual(res.json()['results'], [])
             self.assertIsNone(res.json()['lookup_id'])
         with self.sessions() as db:
             self.assertEqual(db.query(ExtractionJob).count(), 0)
         self.assertEqual(self.client.get('/products/search?q=ProdutoNovo', headers={'Authorization':'Bearer invalid'}).status_code,401)
+
+    def test_governor_can_start_a_private_quick_lookup_only_for_a_missing_material(self):
+        for name in ('BOB', 'ADMIN_A'):
+            res = self.client.get('/products/search?q=W11509387&postal_codes=99999999', headers=self.headers(name))
+            self.assertIsNone(res.json()['lookup_id'])  # Registered SKU, no offers for this CEP.
+        search = self.client.get('/products/search?q=W12345678', headers=self.headers('BOB'))
+        lookup = search.json()['lookup_id']
+        self.assertIsNotNone(lookup)
+        self.assertEqual(self.client.get(f'/products/search/lookup/{lookup}', headers=self.headers('BOB')).json(), {'ready': False})
+        self.assertEqual(self.client.get(f'/products/search/lookup/{lookup}', headers=self.headers('VIEWER')).status_code, 404)
+        with self.sessions() as db:
+            job = db.query(ExtractionJob).one()
+            self.assertEqual((job.owner_user_id, job.kind, job.mode), (self.tokens['BOB'][0], 'navbar', 'quick'))
+
+    def test_typed_navbar_search_recognizes_source_only_and_legacy_materials(self):
+        from models.product import ProductSource
+        with self.sessions.begin() as db:
+            db.add(ProductSource(sku='BWJ14AB', store='dufrio', url='https://www.dufrio.com.br/bwj14ab'))
+            db.add(Product(name='Filtro W12345677'))
+        with patch('services.extraction_queue.start_navbar_lookup_if_idle') as collect:
+            for sku in ('bwj14ab', 'W12345677'):
+                for user in ('ADMIN_A', 'BOB'):
+                    res = self.client.post('/products/search', params={'q':sku, 'postal_codes':'30130003'}, headers=self.headers(user))
+                    self.assertEqual(res.status_code, 200, res.text)
+                    self.assertIsNone(res.json()['lookup_id'])
+            collect.assert_not_called()
 
     def test_metadata_does_not_register_codes_mentioned_in_product_names(self):
         with self.sessions() as db:
@@ -358,9 +383,23 @@ class ExtractionAccessTests(unittest.TestCase):
 
     def test_simultaneous_admin_searches_reserve_only_one_quick_job(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
-            ids = list(pool.map(lambda name: self.client.get('/products/search?q=W11509387',
+            ids = list(pool.map(lambda name: self.client.get('/products/search?q=W12345678',
                 headers=self.headers(name)).json()['lookup_id'], ('ADMIN_A', 'ADMIN_B')))
         self.assertEqual(sum(item is not None for item in ids), 1)
+
+    def test_governor_can_read_registered_materials_but_cannot_configure_schedule(self):
+        governor = self.headers('BOB')
+        admin = self.headers('ADMIN_A')
+        path = '/products/schedule'
+        data = self.client.get('/products/skus/status?page=1&page_size=50', headers=governor)
+        self.assertEqual(data.status_code, 200)
+        self.assertIn('W11509387', {item['sku'] for item in data.json()['items']})
+        self.assertEqual(self.client.get(path, headers=governor).status_code, 403)
+        self.assertEqual(self.client.put(path, headers=governor, json={'enabled': True}).status_code, 403)
+        filters = {'skus': ['W11509387']}
+        self.assertEqual(self.client.put(path + '/execution', headers=governor, json=filters).status_code, 403)
+        self.assertEqual(self.client.put(path, headers=admin, json={'enabled': True, 'execution_filters': filters}).status_code, 200)
+        self.assertTrue(self.client.get(path, headers=admin).json()['enabled'])
 
     def test_scheduler_reuses_the_latest_saved_execution_filters(self):
         from services.extraction_scheduler import _run_cycle, _schedule_snapshot

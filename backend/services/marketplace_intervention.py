@@ -1,5 +1,7 @@
 """Durable, store-specific access waits. No passwords or cookies are stored here."""
 from datetime import datetime, timezone, timedelta
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from threading import RLock
 import json
@@ -8,6 +10,17 @@ import uuid
 STORES=('mercado_livre','shopee')
 MAX_TRANSPORT_RETRIES = 5
 _lock=RLock()
+_read_batch = ContextVar('marketplace_access_read_batch', default=None)
+
+
+@contextmanager
+def access_read_batch():
+    """Read a consistent set of local access flags during a synchronous queue scan."""
+    token = _read_batch.set({})
+    try:
+        yield
+    finally:
+        _read_batch.reset(token)
 
 
 def _path(store,kind):
@@ -18,10 +31,17 @@ def _path(store,kind):
 
 
 def _read(path):
+    batch = _read_batch.get()
+    if batch is not None and path in batch:
+        return batch[path]
     try:
         value=json.loads(path.read_text(encoding='utf-8'))
-        return value if isinstance(value,dict) else {}
-    except (OSError,ValueError,TypeError):return {}
+        value = value if isinstance(value, dict) else {}
+    except (OSError, ValueError, TypeError):
+        value = {}
+    if batch is not None:
+        batch[path] = value
+    return value
 
 
 def _write(path,value):

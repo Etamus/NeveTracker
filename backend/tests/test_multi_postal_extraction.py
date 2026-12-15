@@ -20,6 +20,34 @@ from services.product_resolver import ProductIdentity,resolve_candidate
 
 
 class MultiPostalTests(unittest.TestCase):
+    def test_shopee_postal_batch_and_mercado_livre_quote_can_overlap(self):
+        from threading import Barrier
+        together = Barrier(2, timeout=3)
+        shopee = {**self.item, 'source': 'Shopee', 'store': 'Loja A',
+                  'url': 'https://shopee.com.br/product/15/901'}
+        ml = {**self.item, 'source': 'Mercado Livre', 'store': 'Loja B',
+              'url': 'https://produto.mercadolivre.com.br/MLB-123456789'}
+        ceps = ['01002020', '30130003']
+        ml_calls = []
+        def quote_shopee(item, postal_codes):
+            together.wait()
+            return {cep: {**item, 'destination_zip': cep, 'shipping_cost': 15, 'delivery_max_days': 4} for cep in postal_codes}
+        def quote_ml(item, cep):
+            if not ml_calls:
+                together.wait()
+            ml_calls.append(cep)
+            return {**item, 'destination_zip': cep, 'shipping_cost': 20, 'delivery_max_days': 2}
+        with (
+            patch('services.shopee_shipping.quote_destinations', side_effect=quote_shopee) as batch,
+            patch('services.vtex_public.quote_offer', side_effect=quote_ml),
+            patch('services.delivery_destinations.resolve_cep', return_value={'uf': 'SP'}),
+        ):
+            results = collect_destinations(self.db, self.item['sku'], [shopee, ml], ceps)
+        batch.assert_called_once()
+        self.assertEqual(len(results), 4)
+        self.assertEqual({(r['source'], r['destination_zip'], r['shipping_cost']) for r in results},
+                         {(source, cep, price) for source, price in [('Shopee', 15), ('Mercado Livre', 20)] for cep in ceps})
+
     @patch('services.delivery_destinations.resolve_cep', return_value={'uf': 'SP'})
     @patch('services.shopee_shipping.quote_destinations')
     def test_shopee_aliases_share_shipping_but_variants_remain_distinct(self, quote, _resolve):

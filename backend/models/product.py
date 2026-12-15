@@ -126,6 +126,14 @@ class LeadTimeQuote(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class LeadTimeQuoteArchive(Base):
+    """Imported observations that share a key with an operational quote."""
+    __tablename__ = 'lead_time_quote_archive'
+    quote_key = Column(String, primary_key=True)
+    observed_at = Column(DateTime, primary_key=True)
+    snapshot_json = Column(PackedJSONText(), nullable=False)
+
+
 class LeadTimeDestination(Base):
     __tablename__ = 'lead_time_destinations'
     postal_code = Column(String(8), primary_key=True)
@@ -306,6 +314,7 @@ class CrawlerControl(Base):
 
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     hardware_acceleration = Column(Boolean, nullable=False, default=False, server_default=false())
+    precise_parallel_pages = Column(Boolean, nullable=False, default=False, server_default=false())
 
 
 class ExtractionJobItem(Base):

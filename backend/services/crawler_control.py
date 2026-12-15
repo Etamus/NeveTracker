@@ -15,13 +15,22 @@ FIXED_SETTINGS = {
 
 
 def _get_stored_control(db):
-    control = db.query(CrawlerControl).filter(CrawlerControl.id == 1).first()
-    if not control:
-        control = CrawlerControl(id=1)
-        db.add(control)
-        db.commit()
-        db.refresh(control)
-    return control
+    control = db.get(CrawlerControl, 1)
+    if control is not None:
+        return control
+    # Independent SKU workers can reach a new or restored database together.
+    # The losing initializer must keep the settings written by the winner.
+    dialect = db.get_bind().dialect.name
+    if dialect in {'sqlite', 'postgresql'}:
+        if dialect == 'sqlite':
+            from sqlalchemy.dialects.sqlite import insert
+        else:
+            from sqlalchemy.dialects.postgresql import insert
+        db.execute(insert(CrawlerControl).values(id=1).on_conflict_do_nothing(index_elements=['id']))
+    else:
+        db.add(CrawlerControl(id=1))
+    db.commit()
+    return db.get(CrawlerControl, 1)
 
 
 def get_control(db):
@@ -52,6 +61,7 @@ def serialize_control(control):
         "discovery_stores_per_round": control.discovery_stores_per_round,
         "adaptive_parallelism": control.adaptive_parallelism,
         "hardware_acceleration": control.hardware_acceleration,
+        "precise_parallel_pages": control.precise_parallel_pages,
         "reuse_public_browser": control.reuse_public_browser,
         "browser_failure_cooldown_seconds": control.browser_failure_cooldown_seconds,
         "updated_at": control.updated_at,

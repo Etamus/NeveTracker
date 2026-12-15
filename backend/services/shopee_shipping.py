@@ -40,11 +40,47 @@ def quote_offer(item, postal_code, timeout=15):
     from services.structured_products import LOGISTICS_FIELDS
     from services.product_resolver import ProductIdentity
     from types import SimpleNamespace
-    clean={key:value for key,value in item.items() if key not in LOGISTICS_FIELDS}
+    clean={key:value for key,value in item.items() if key not in LOGISTICS_FIELDS and key not in {'_price_verified','_logistics_error'}}
     identity=ProductIdentity(sku=item['sku'],model=item.get('model') or item['sku'],brand=item.get('brand'))
     result=collect_account_product(SimpleNamespace(url=item['url'],seller=item.get('seller') or item.get('store')),identity,postal_code,timeout)
     if result.get('status')!='OK':return {**clean,'is_cached':True,'_logistics_error':result.get('reason') or result.get('status')}
     return {**clean,**result['item'],'_price_verified':True,'is_cached':False}
+
+
+def verified_page_responses(fetched, source, identity, postal_codes, provenance):
+    from services.product_resolver import appliance_variant
+    from services.shopee_public import item_ids, parse_payload
+    shop, product = item_ids(source.url)
+    refused = False
+    needs_variant_confirmation=appliance_variant(identity.sku) is not None
+    # A page-level product response can apply to every destination. Validate it
+    # once, while keeping CEP-specific responses in their original order.
+    latest_product = {}
+    shipping_by_zip = {}
+    requested = set(postal_codes)
+    for position, response in enumerate(fetched.get('payloads') or []):
+        payload = response.get('data')
+        if not isinstance(payload, dict):
+            continue
+        refused |= payload.get('error') == 90309999
+        if not requested and latest_product:
+            continue
+        scope = response.get('requested_postal_code')
+        if scope is not None and scope not in requested:
+            continue
+        parsed = parse_payload(payload, source, identity, provenance=provenance)
+        verified_item = parsed.get('item') if parsed.get('status') == 'OK' else None
+        if verified_item:
+            latest_product[scope] = (position, parsed)
+        data = payload.get('data') or payload
+        delivery = data.get('product_shipping') if isinstance(data, dict) else None
+        destination = (delivery or {}).get('delivery_address') if isinstance(delivery, dict) else None
+        quoted_zip = re.sub(r'\D', '', str(destination.get('zip_code') or '')) if isinstance(destination, dict) else None
+        if quoted_zip in requested and (scope is None or scope == quoted_zip) and (verified_item or not needs_variant_confirmation):
+            details = parse_shipping(payload, shop, product, quoted_zip)
+            if details:
+                shipping_by_zip.setdefault(quoted_zip, []).append(details)
+    return latest_product, shipping_by_zip, refused
 
 
 def quote_destinations(item,postal_codes,timeout=15):
@@ -52,11 +88,11 @@ def quote_destinations(item,postal_codes,timeout=15):
     from types import SimpleNamespace
     from services.marketplace_intervention import enabled,require_access,defer_access
     from services.shopee_page_transport import read_page
-    from services.shopee_public import item_ids,parse_payload
-    from services.product_resolver import ProductIdentity, appliance_variant
+    from services.shopee_public import item_ids
+    from services.product_resolver import ProductIdentity
     from services.structured_products import LOGISTICS_FIELDS
     if not enabled('shopee'):return None
-    clean={key:value for key,value in item.items() if key not in LOGISTICS_FIELDS}
+    clean={key:value for key,value in item.items() if key not in LOGISTICS_FIELDS and key not in {'_price_verified','_logistics_error'}}
     source=SimpleNamespace(url=item['url'],seller=item.get('seller') or item.get('store'))
     identity=ProductIdentity(sku=item['sku'],model=item.get('model') or item['sku'],brand=item.get('brand'))
     shop,product=item_ids(item['url'])
@@ -69,21 +105,13 @@ def quote_destinations(item,postal_codes,timeout=15):
         if status in {'BLOCKED','LOGIN_REQUIRED'}:require_access('shopee',item['sku'],fetched.get('reason'),item['url'])
         elif status in {'BROWSER_ERROR','TIMEOUT','BROWSER_BUSY','LOGIN_PENDING','RETRY_LATER'}:defer_access('shopee',item['sku'],fetched.get('reason'))
         return {cep:{**clean,'destination_zip':cep,'is_cached':True,'_logistics_error':fetched.get('reason') or status} for cep in postal_codes}
-    responses=fetched.get('payloads') or []
-    refused=any((response.get('data') or {}).get('error')==90309999 for response in responses)
-    needs_variant_confirmation=appliance_variant(identity.sku) is not None
+    latest_product, shipping_by_zip, refused = verified_page_responses(
+        fetched, source, identity, postal_codes, 'shopee_account_postal_batch')
     output={}
     for cep in postal_codes:
-        options=[];verified=None
-        for response in responses:
-            payload=response.get('data') or {}
-            if not isinstance(payload,dict):continue
-            if response.get('requested_postal_code') not in {None,cep}:continue
-            parsed=parse_payload(payload,source,identity,provenance='shopee_account_postal_batch')
-            if parsed.get('status')=='OK':verified=parsed['item']
-            details=parse_shipping(payload,shop,product,cep)
-            if details and (not needs_variant_confirmation or parsed.get('status')=='OK'):
-                options.append(details)
+        _, parsed = max(latest_product.get(None, (-1, None)), latest_product.get(cep, (-1, None)), key=lambda entry: entry[0])
+        verified = parsed['item'] if parsed else None
+        options = shipping_by_zip.get(cep, ())
         details=min(options,key=lambda value:shipping_sort_key(value['shipping_cost'],value.get('delivery_max_days')),default={})
         result={**clean,**(verified or {}),**details,'destination_zip':cep,'is_cached':verified is None}
         if verified:result['_price_verified']=True

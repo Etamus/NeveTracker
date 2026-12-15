@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from sqlalchemy.orm import object_session, Session
+from sqlalchemy.pool import StaticPool
 from sqlalchemy import text, or_
 from sqlalchemy.exc import OperationalError
 from fastapi import HTTPException
@@ -53,10 +54,10 @@ def _bounded_env_float(name, default, minimum, maximum):
 
 
 SKU_PAUSE_SECONDS = _bounded_env_float(
-    "NEVETRACKER_QUEUE_SKU_PAUSE_SECONDS", 0.75, 0.25, 5.0
+    "NEVETRACKER_QUEUE_SKU_PAUSE_SECONDS", 0.0, 0.0, 5.0
 )
 BATCH_PAUSE_SECONDS = _bounded_env_float(
-    "NEVETRACKER_QUEUE_BATCH_PAUSE_SECONDS", 5.0, 1.0, 60.0
+    "NEVETRACKER_QUEUE_BATCH_PAUSE_SECONDS", 0.0, 0.0, 60.0
 )
 PRECISE_BATCH_PAUSE_SECONDS = _bounded_env_float(
     "NEVETRACKER_QUEUE_PRECISE_PAUSE_SECONDS",
@@ -334,6 +335,8 @@ def enqueue_extraction_job(
                 ExtractionJob.schedule_run_key >= schedule_run_key).order_by(ExtractionJob.schedule_run_key.desc()).first()
             if latest:
                 return serialize_job(latest, include_metrics=False)
+            if any(old.kind == 'scheduled' and old.status == 'paused' for old in active_jobs):
+                raise HTTPException(409, 'Há uma extração agendada pausada. Retome ou cancele a fila antes do próximo horário.')
             superseded = [old for old in active_jobs if old.kind == 'scheduled' and old.schedule_run_key
                           and old.schedule_run_key < schedule_run_key]
             active_jobs = [old for old in active_jobs if old not in superseded]
@@ -429,6 +432,7 @@ def get_extraction_job(job_id, include_items=False, *, include_metrics=True):
 
 def start_navbar_lookup_if_idle(query, sku, ceps, actor_id):
     """Reserve the same execution slot as manual and scheduled extractions."""
+    from services.material_index import registered_material
     with _enqueue_lock, SessionLocal() as db:
         active = db.query(ExtractionJob.id).filter(ExtractionJob.status.in_(ACTIVE_STATUSES))
         if active.first():
@@ -437,7 +441,7 @@ def start_navbar_lookup_if_idle(query, sku, ceps, actor_id):
         _begin_queue_write(db)
         if db.get_bind().dialect.name == 'postgresql':
             db.execute(text('SELECT pg_advisory_xact_lock(72491831)'))
-        if active.first():
+        if active.first() or registered_material(db, sku or query.strip().upper()):
             return None
         job_id = str(uuid.uuid4())
         job = ExtractionJob(id=job_id, owner_user_id=actor_id, kind='navbar', status='queued',
@@ -503,25 +507,30 @@ def cancel_extraction_job(job_id, owner_user_id=None, *, can_cancel_any=False):
         db.close()
 
 
-def set_extraction_paused(job_id, owner_user_id, paused):
+def set_extraction_paused(job_id, owner_user_id, paused, *, can_manage_unowned=False):
     db=SessionLocal()
     try:
         _begin_queue_write(db)
         job=db.query(ExtractionJob).filter_by(id=job_id).with_for_update().first()
         if not job:return None
-        if owner_user_id is None or job.owner_user_id!=owner_user_id:
+        unowned = job.owner_user_id is None and can_manage_unowned
+        if owner_user_id is None or (job.owner_user_id != owner_user_id and not unowned):
             raise HTTPException(403,'Somente o usuário que iniciou a extração pode pausar ou retomar a fila.')
         if job.status in TERMINAL_STATUSES or job.cancel_requested:
             raise HTTPException(409,'Esta extração não pode ser pausada ou retomada.')
         if paused:
+            draining = job.status == 'running'
             job.status='paused'
-            job.message='Extração pausada. Os dados e checkpoints foram preservados.'
+            job.message = (
+                'Pausa solicitada. A rodada em andamento pode concluir e gravar seus resultados.'
+                if draining else 'Extração pausada. Os dados e checkpoints foram preservados.'
+            )
         elif job.status=='paused':
             job.status='queued'
             job.message='Retomando dos checkpoints salvos.'
         job.updated_at=datetime.utcnow();db.commit()
         _wake_event.set()
-        return serialize_job(job)
+        return serialize_job(job, include_metrics=False)
     finally:db.close()
 
 
@@ -551,13 +560,14 @@ def _recover_interrupted_jobs():
             item.status = "queued"
             item.started_at = None
 
-        interrupted_jobs = (
-            db.query(ExtractionJob).filter(ExtractionJob.status == "running").all()
-        )
+        interrupted_jobs = db.query(ExtractionJob).filter(
+            ExtractionJob.status.in_(("running", "queued", "waiting_access")),
+        ).all()
         for job in interrupted_jobs:
-            job.status = "queued"
+            job.status = "paused"
             job.current_sku = None
-            job.message = "Fila retomada apos reinicio do backend."
+            job.message = "Backend reiniciado. Retome a extração a partir dos resultados já gravados."
+            job.updated_at = datetime.utcnow()
         db.flush()
         for job in db.query(ExtractionJob).filter(
             ExtractionJob.status.in_(ACTIVE_STATUSES), ExtractionJob.cancel_requested.is_(True),
@@ -668,8 +678,7 @@ def _mark_item_running(job_id, item_id):
             _progress_times.pop((job_id,item.sku), None)
         item.attempts = (item.attempts or 0) + 1
         item.started_at = now
-        db.commit()
-        return {
+        options = {
             "job_id": job_id,
             "sku": item.sku,
             "kind": job.kind,
@@ -689,6 +698,8 @@ def _mark_item_running(job_id, item_id):
             "attempt": item.attempts,
             "job_created_at": job.created_at,
         }
+        db.commit()
+        return options
     finally:
         db.close()
 
@@ -719,6 +730,16 @@ def _finish_item(job_id, item_id, result):
         plan = json.loads(item.plan_json or '{}')
         remainder = plan.get('next_stores') if result_status not in {'partial', 'waiting_access'} else None
         transitioning = bool(remainder or deferred and result_status not in {'partial', 'error', 'waiting_access'})
+        if (job.mode == 'precise' and result_status not in {'partial','waiting_access','error','cached'}
+                and not transitioning and 'shopee' in _requested_stores(job)):
+            unread = db.query(ScrapeCursor.id).filter_by(
+                sku=item.sku, store='shopee', kind='search', completed=False,
+            ).filter(ScrapeCursor.last_attempted_at >= job.created_at,
+                     ScrapeCursor.last_status.notin_(['OK','OK_BROWSER'])).first()
+            if unread:
+                result_status = 'error'
+                result = {**result, 'message': 'Cobertura parcial da Shopee. Uma página de busca ficou pendente. '
+                          'Os resultados coletados foram preservados. ' + str(result.get('message') or '')}
         if remainder:
             item.plan_json = json.dumps({'mode': 'quick', 'stores': remainder})
             item.store_phase = 'overflow'
@@ -817,6 +838,14 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
             if phase in {'general', 'marketplaces'}:
                 phase_filter = or_(phase_filter, ExtractionJobItem.store_phase == 'navbar')
             candidates = candidates.filter(phase_filter)
+        if limit is None:
+            limit = _sku_workers(db, precise) if precise else BATCH_SIZE
+        if not precise and len(exclude) <= 500:
+            if exclude:
+                candidates = candidates.filter(~ExtractionJobItem.id.in_(exclude))
+            ids = candidates.with_entities(ExtractionJobItem.id).order_by(
+                ExtractionJobItem.attempts.asc(), ExtractionJobItem.position.asc()).limit(limit)
+            return [row.id for row in ids], precise
         rows = candidates.order_by(ExtractionJobItem.attempts.asc(), ExtractionJobItem.position.asc()).all()
         rows = [row for row in rows if row.id not in exclude]
         if precise and any(row.store_phase == 'navbar' for row in rows):
@@ -825,7 +854,7 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
             rows = [row for row in rows if row.store_phase != 'navbar']
             if not running_lookup and lookup is not None:
                 rows.append(lookup)
-        if precise and any(row.attempts for row in rows):
+        if precise and len(rows) > 1 and any(row.attempts for row in rows):
             from services.store_registry import TARGET_STORES
             from services.precise_extraction import _source_due
             from services.scrape_pagination import browser_retry_due, OPERATIONAL_KINDS
@@ -858,9 +887,13 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
                         ready.discard(cursor.sku)
             if ready:
                 now = datetime.utcnow()
-                for source in sources.filter(ProductSource.sku.in_(ready)):
-                    if source.sku in ready and _source_due(source, job.created_at, now):
-                        ready.discard(source.sku)
+                from services.marketplace_intervention import access_read_batch
+                candidates = sources.filter(ProductSource.sku.in_(ready)).with_entities(
+                    ProductSource.sku, ProductSource.store, ProductSource.last_attempted_at, ProductSource.validation_status)
+                with access_read_batch():
+                    for source in candidates:
+                        if source.sku in ready and _source_due(source, job.created_at, now):
+                            ready.discard(source.sku)
             latest_finished=db.query(ExtractionJobItem.started_at).filter(
                 ExtractionJobItem.job_id==job_id, ExtractionJobItem.started_at.isnot(None),
                 or_(ExtractionJobItem.status.in_(['completed','cached','failed']),
@@ -875,8 +908,6 @@ def _job_item_ids(job_id, exclude=(), *, phase=None, limit=None):
                                        row.attempts >= PRECISE_SKU_SLICE_ROUNDS and not (
                                            latest_finished and row.started_at and latest_finished.started_at >= row.started_at),
                                        not bool(row.attempts), row.position))
-        if limit is None:
-            limit = _sku_workers(db, precise) if precise else BATCH_SIZE
         ids = [row.id for row in rows[:limit]]
         return ids, precise
     finally:
@@ -1017,19 +1048,13 @@ def _finish_or_requeue_job(job_id, cancellation=None):
                 _finalize_cancelled_job(db, job, datetime.utcnow())
                 db.commit()
             return "cancelled"
-        queued_items = (
-            db.query(ExtractionJobItem)
-            .filter(
-                ExtractionJobItem.job_id == job_id,
-                ExtractionJobItem.status == "queued",
-            )
-            .all()
-        )
+        items = db.query(ExtractionJobItem.id).filter_by(job_id=job_id)
+        queued_items = items.filter_by(status='queued').first()
         now = datetime.utcnow()
         if job.status=='paused':
             job.current_sku=None
             job.message='Extração pausada. Os dados e checkpoints foram preservados.'
-        elif not queued_items and any(item.status=='waiting_access' for item in job.items):
+        elif not queued_items and items.filter_by(status='waiting_access').first():
             job.status='waiting_access';job.current_sku=None
             job.message='As ofertas coletadas estão salvas. Há lojas pendentes.'
         elif not queued_items:
@@ -1171,10 +1196,17 @@ def _process_job_batch_with_cancellation(job_id, event):
     if not item_ids:
         return _finish_or_requeue_job(job_id, event)
 
+    continue_single_marketplace = False
     def process_slice(item_id):
         started = time.monotonic()
         rounds = 0
         status = None
+        started_in_marketplaces = False
+        if precise and (workers == 1 or serialize_marketplaces):
+            with SessionLocal() as phase_db:
+                started_in_marketplaces = phase_db.query(ExtractionJobItem.store_phase).filter_by(
+                    id=item_id,
+                ).scalar() == 'marketplaces'
         while not event.is_set():
             with cancellation_scope(event):
                 status = _run_item(job_id, item_id)
@@ -1185,19 +1217,34 @@ def _process_job_batch_with_cancellation(job_id, event):
                     or time.monotonic() - started >= PRECISE_SKU_SLICE_SECONDS):
                 break
             with SessionLocal() as phase_db:
-                phase_changed = phase_db.query(ExtractionJobItem.store_phase).filter_by(id=item_id).scalar() == 'marketplaces'
-            if phase_changed:
-                break
+                phase, resume_stores = phase_db.query(
+                    ExtractionJobItem.store_phase, ExtractionJobItem.resume_stores_json,
+                ).filter_by(id=item_id).one()
+                if phase == 'marketplaces':
+                    # The same authorized tab can continue a search page
+                    # directly. Keep a bounded slice before switching SKUs.
+                    if started_in_marketplaces and json.loads(resume_stores or '[]') == ['shopee']:
+                        continue
+                    # Yield the account to another waiting SKU. When no one
+                    # else needs a turn, keep the same bounded execution slice.
+                    if not continue_single_marketplace or phase_db.query(ExtractionJobItem.id).filter(
+                            ExtractionJobItem.job_id == job_id, ExtractionJobItem.id != item_id,
+                            ExtractionJobItem.status.in_(('queued', 'running'))).first():
+                        break
         return status
 
     from services.extraction_resources import settings
     with SessionLocal() as control_db:
         workers = _sku_workers(control_db, precise)
+        single_connection = isinstance(control_db.get_bind().pool, StaticPool)
+        if precise and len(item_ids) == 1:
+            from models.product import CrawlerControl
+            continue_single_marketplace = bool(control_db.query(CrawlerControl.precise_parallel_pages).filter_by(id=1).scalar())
         allow_early = False
         serialize_marketplaces = False
         refill_phase = None
-        planned = control_db.query(ExtractionJobItem.id).filter_by(job_id=job_id).filter(ExtractionJobItem.store_phase.in_(('priority', 'overflow'))).first()
-        if precise and DEFER_MARKETPLACES and workers > 1 and not planned:
+        if precise and DEFER_MARKETPLACES and workers > 1 and not control_db.query(ExtractionJobItem.id).filter_by(
+                job_id=job_id).filter(ExtractionJobItem.store_phase.in_(('priority', 'overflow'))).first():
             job = control_db.get(ExtractionJob, job_id)
             stores = set(_requested_stores(job))
             mixed = bool(stores & LAST_STORES and stores - LAST_STORES)
@@ -1214,6 +1261,15 @@ def _process_job_batch_with_cancellation(job_id, event):
     if allow_early:
         _process_progressive_batch(job_id, process_slice, workers,
                                    serialize_marketplaces=serialize_marketplaces, event=event)
+    elif workers == 1 and single_connection:
+        # This database shares one physical connection. Finish the worker's
+        # transaction before the cancellation finalizer issues BEGIN IMMEDIATE.
+        for index, item_id in enumerate(item_ids):
+            if event.is_set():
+                break
+            process_slice(item_id)
+            if not precise and index + 1 < len(item_ids) and event.wait(SKU_PAUSE_SECONDS):
+                break
     elif workers == 1:
         with _batch_pool(1, event) as pool:
             for index, item_id in enumerate(item_ids):

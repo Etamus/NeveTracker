@@ -1,0 +1,7712 @@
+{
+  "data_local": "2026-12-02",
+  "commit_referencia": "fd57841",
+  "unidades": {
+    "s": "segundos",
+    "ms": "milissegundos",
+    "rss": "bytes do processo Python",
+    "peak": "pico do processo Python em bytes"
+  },
+  "individual": {
+    "precise-baseline-delivered": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 4.942,
+        "cpu": 4.031,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 150446080,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 3.785,
+        "cpu": 3.141,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 158916608,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 1.068,
+        "cpu": 0.719,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 161394688,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 2.349,
+        "cpu": 1.719,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 163639296,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 3.607,
+        "cpu": 2.969,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 166952960,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 2.642,
+        "cpu": 0.875,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 163041280,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ],
+    "precise-baseline-delivered2": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 4.907,
+        "cpu": 3.969,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 150876160,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 3.819,
+        "cpu": 3.172,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 158904320,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 1.208,
+        "cpu": 0.703,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 161366016,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 2.561,
+        "cpu": 1.719,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 163618816,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 4.159,
+        "cpu": 3.375,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 167936000,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 1.432,
+        "cpu": 0.812,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 164274176,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ],
+    "precise-published": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 4.291,
+        "cpu": 3.391,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 147378176,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 2.72,
+        "cpu": 1.484,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 156041216,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 0.79,
+        "cpu": 0.328,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 159305728,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 2.134,
+        "cpu": 0.906,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 159563776,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 2.112,
+        "cpu": 1.375,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 162930688,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 0.846,
+        "cpu": 0.344,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 164536320,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ],
+    "precise-published2": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 4.358,
+        "cpu": 3.078,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 147243008,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 2.323,
+        "cpu": 1.484,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 155983872,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 0.744,
+        "cpu": 0.281,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 159014912,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 1.403,
+        "cpu": 0.781,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 160358400,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            95.97,
+            "InStock",
+            9.94,
+            1
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 1.913,
+        "cpu": 1.25,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1,
+          "urllib3": 1
+        },
+        "rss": 163246080,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            14.06,
+            "InStock",
+            21.9,
+            5
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 0.825,
+        "cpu": 0.344,
+        "counts": {
+          "scrapy": 1,
+          "curl": 1
+        },
+        "rss": 164581376,
+        "off": [
+          [
+            "Gold Service",
+            "Gold Service",
+            361.86,
+            "out_of_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "gold_service",
+            "label": "Gold Service",
+            "searches": 0,
+            "indexed_searches": 0,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 0,
+            "unattempted_pages": 0,
+            "failed_pages": 0,
+            "browser_pending": 0,
+            "browser_recovered": 0,
+            "sources": 1,
+            "sellers": 1,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "not_searched",
+            "failures": [],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ],
+    "quick-baseline-delivered": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 2.958,
+        "cpu": 2.078,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 134672384,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 3,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 0.548,
+        "cpu": 0.156,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 137752576,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 6,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 0.541,
+        "cpu": 0.031,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 139059200,
+        "off": [],
+        "fresh": 0,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 0.58,
+        "cpu": 0.078,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 139956224,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 3,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 0.558,
+        "cpu": 0.078,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 140021760,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 6,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 0.525,
+        "cpu": 0.047,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 140079104,
+        "off": [],
+        "fresh": 0,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      }
+    ],
+    "quick-baseline-delivered2": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 7.064,
+        "cpu": 2.188,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 133853184,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 3,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          },
+          {
+            "store": "brastemp",
+            "reason": "Tempo da consulta rápida esgotado."
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 5.037,
+        "cpu": 0.078,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 135872512,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 4,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          },
+          {
+            "store": "brastemp",
+            "reason": "Tempo da consulta rápida esgotado."
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 0.568,
+        "cpu": 0.047,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 137781248,
+        "off": [],
+        "fresh": 0,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 0.757,
+        "cpu": 0.078,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 140845056,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 3,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 0.606,
+        "cpu": 0.094,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 141078528,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 6,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 0.564,
+        "cpu": 0.031,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 141230080,
+        "off": [],
+        "fresh": 0,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      }
+    ],
+    "quick-published": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 7.177,
+        "cpu": 2.297,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 133779456,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "brastemp",
+            "reason": "Tempo da consulta rápida esgotado."
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 5.023,
+        "cpu": 0.375,
+        "counts": {
+          "curl": 2,
+          "urllib3": 5
+        },
+        "rss": 138461184,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Dufrio",
+            "Dufrio",
+            10.89,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 5,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "brastemp",
+            "reason": "Tempo da consulta rápida esgotado."
+          },
+          {
+            "store": "gold_service",
+            "reason": "Tempo da consulta rápida esgotado."
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 1.316,
+        "cpu": 0.266,
+        "counts": {
+          "curl": 2,
+          "urllib3": 4
+        },
+        "rss": 142323712,
+        "off": [
+          [
+            "Dufrio",
+            "Dufrio",
+            263.7,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 0.57,
+        "cpu": 0.125,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 143376384,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 1.509,
+        "cpu": 0.344,
+        "counts": {
+          "curl": 2,
+          "urllib3": 5
+        },
+        "rss": 146149376,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Dufrio",
+            "Dufrio",
+            10.89,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 7,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 1.306,
+        "cpu": 0.297,
+        "counts": {
+          "curl": 2,
+          "urllib3": 4
+        },
+        "rss": 149499904,
+        "off": [
+          [
+            "Dufrio",
+            "Dufrio",
+            263.7,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      }
+    ],
+    "quick-published2": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 2.967,
+        "cpu": 2.141,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 135069696,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 0,
+        "s": 1.561,
+        "cpu": 0.422,
+        "counts": {
+          "curl": 2,
+          "urllib3": 5
+        },
+        "rss": 141836288,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Dufrio",
+            "Dufrio",
+            10.89,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 7,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 0,
+        "s": 1.363,
+        "cpu": 0.281,
+        "counts": {
+          "curl": 2,
+          "urllib3": 4
+        },
+        "rss": 145563648,
+        "off": [
+          [
+            "Dufrio",
+            "Dufrio",
+            263.7,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 0.545,
+        "cpu": 0.062,
+        "counts": {
+          "curl": 2,
+          "urllib3": 3
+        },
+        "rss": 146366464,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "dufrio",
+            "reason": "Busca sem cards nem mensagem de resultado vazio"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W10531315",
+        "iteration": 1,
+        "s": 1.541,
+        "cpu": 0.297,
+        "counts": {
+          "curl": 2,
+          "urllib3": 5
+        },
+        "rss": 148819968,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Brastemp",
+            "Brastemp",
+            21.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Dufrio",
+            "Dufrio",
+            10.89,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 7,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      },
+      {
+        "sku": "W11647660",
+        "iteration": 1,
+        "s": 1.351,
+        "cpu": 0.234,
+        "counts": {
+          "curl": 2,
+          "urllib3": 4
+        },
+        "rss": 151162880,
+        "off": [
+          [
+            "Dufrio",
+            "Dufrio",
+            263.7,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 1,
+        "limitations": [
+          {
+            "store": "gold_service",
+            "reason": "HTTP 403"
+          },
+          {
+            "store": "friolar",
+            "reason": "HTTP 403"
+          }
+        ],
+        "coverage": null
+      }
+    ]
+  },
+  "lotes_16": {
+    "precise-baseline-delivered": {
+      "rows": [
+        {
+          "sku": "W10284848",
+          "seconds": 9.505056099995272,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              48.95,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10287527",
+          "seconds": 9.660608100006357,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              217.16,
+              "01001000",
+              11.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10292562",
+          "seconds": 9.46500179998111,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              42.35,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10301562",
+          "seconds": 1.7522396999993362,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              97.2,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10320833",
+          "seconds": 4.466564499976812,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              146.02,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10336914",
+          "seconds": 3.970785399986198,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              581.21,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10347201",
+          "seconds": 4.592709299991839,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              118.85,
+              "01001000",
+              20.74,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10349302",
+          "seconds": 3.4266592000203673,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              35.54,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10351342",
+          "seconds": 8.839085099985823,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              435.36,
+              "01001000",
+              11.15,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10375479",
+          "seconds": 6.237183199991705,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              640.92,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10388219",
+          "seconds": 6.600497999985237,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              950.94,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10390580",
+          "seconds": 2.1815179999975953,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              222.02,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10393808",
+          "seconds": 2.1513598000165075,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              596.18,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10393814",
+          "seconds": 2.5833036999974865,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              800.51,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10408280",
+          "seconds": 5.059743899997557,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              97.14,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10455522",
+          "seconds": 4.6570655000105035,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              39.76,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        }
+      ],
+      "wall": 29.62167930000578,
+      "cpu": 27.625,
+      "req": {
+        "scrapy": 16,
+        "curl": 16,
+        "urllib3": 10
+      },
+      "peak": 182464512
+    },
+    "precise-delivered": {
+      "rows": [
+        {
+          "sku": "W10284848",
+          "seconds": 6.3210663000063505,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              48.95,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10287527",
+          "seconds": 5.953276699990965,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              217.16,
+              "01001000",
+              11.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10292562",
+          "seconds": 6.791476899990812,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              42.35,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10301562",
+          "seconds": 1.273399600002449,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              97.2,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10320833",
+          "seconds": 2.3478365000046324,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              146.02,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10336914",
+          "seconds": 1.447821899986593,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              581.21,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10347201",
+          "seconds": 2.369683500000974,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              118.85,
+              "01001000",
+              20.74,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10349302",
+          "seconds": 1.5322734999936074,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              35.54,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10351342",
+          "seconds": 2.6811451999819838,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              435.36,
+              "01001000",
+              11.15,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10375479",
+          "seconds": 3.7860900000086986,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              640.92,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10388219",
+          "seconds": 3.1516629999969155,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              950.94,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10390580",
+          "seconds": 1.9273535000102129,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              222.02,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10393808",
+          "seconds": 1.892226900003152,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              596.18,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10393814",
+          "seconds": 1.6076156999915838,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              800.51,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10408280",
+          "seconds": 4.782394999987446,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              97.14,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        },
+        {
+          "sku": "W10455522",
+          "seconds": 2.812210799980676,
+          "fresh": 1,
+          "offers": [
+            [
+              "Gold Service",
+              "Gold Service",
+              39.76,
+              "01001000",
+              9.94,
+              1
+            ]
+          ],
+          "limits": [
+            0
+          ]
+        }
+      ],
+      "wall": 18.17147390000173,
+      "cpu": 13.578125,
+      "req": {
+        "scrapy": 16,
+        "curl": 16,
+        "urllib3": 10
+      },
+      "peak": 176640000
+    },
+    "quick-baseline-delivered": {
+      "rows": [
+        {
+          "sku": "W10284848",
+          "seconds": 2.177356400003191,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              67.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10287527",
+          "seconds": 2.157764399977168,
+          "fresh": 0,
+          "offers": [],
+          "limits": [
+            {
+              "store": "brastemp",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            }
+          ]
+        },
+        {
+          "sku": "W10292562",
+          "seconds": 2.281879199988907,
+          "fresh": 2,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              55.86,
+              null,
+              null,
+              null
+            ],
+            [
+              "Consul",
+              "Consul",
+              55.86,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10301562",
+          "seconds": 0.22767590000876226,
+          "fresh": 0,
+          "offers": [],
+          "limits": [
+            {
+              "store": "consul",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            },
+            {
+              "store": "consul",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            },
+            {
+              "store": "consul",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            }
+          ]
+        },
+        {
+          "sku": "W10320833",
+          "seconds": 0.25447129999520257,
+          "fresh": 3,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10336914",
+          "seconds": 0.2632171000004746,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              597.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10347201",
+          "seconds": 0.2138369999884162,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              103.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10349302",
+          "seconds": 0.11321529999258928,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10351342",
+          "seconds": 0.09083900001132861,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10375479",
+          "seconds": 0.0905882999941241,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10388219",
+          "seconds": 0.07526969999889843,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10390580",
+          "seconds": 0.13749449999886565,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10393808",
+          "seconds": 0.1310593000089284,
+          "fresh": 0,
+          "offers": [],
+          "limits": [
+            {
+              "store": "consul",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            },
+            {
+              "store": "brastemp",
+              "reason": "(sqlite3.OperationalError) database is locked\n[SQL: INSERT INTO offer_observations (legacy_price_id, offer_key, sku, source, seller, brand, name, url, price, availability, postal_code, observed_at, changed, origin, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)]\n[parameters: (No"
+            }
+          ]
+        },
+        {
+          "sku": "W10393814",
+          "seconds": 0.15650880002067424,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10408280",
+          "seconds": 0.14930560000357218,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              109.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10455522",
+          "seconds": 0.252327599999262,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              44.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        }
+      ],
+      "wall": 3.0297097000002395,
+      "cpu": 2.546875,
+      "req": {
+        "curl": 32
+      },
+      "peak": 143781888
+    },
+    "quick-delivered": {
+      "rows": [
+        {
+          "sku": "W10284848",
+          "seconds": 3.8997610000078566,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              67.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10287527",
+          "seconds": 3.8608689000247978,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              167.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10292562",
+          "seconds": 4.3700580000004265,
+          "fresh": 2,
+          "offers": [
+            [
+              "Consul",
+              "Consul",
+              55.86,
+              null,
+              null,
+              null
+            ],
+            [
+              "Brastemp",
+              "Brastemp",
+              55.86,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10301562",
+          "seconds": 0.5625623000087216,
+          "fresh": 1,
+          "offers": [
+            [
+              "Consul",
+              "Consul",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10320833",
+          "seconds": 1.1634301000158302,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10336914",
+          "seconds": 0.6258877000072971,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              597.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10347201",
+          "seconds": 0.970581100002164,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              103.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10349302",
+          "seconds": 0.46817610002472065,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10351342",
+          "seconds": 0.7323085000098217,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10375479",
+          "seconds": 0.4141439000086393,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10388219",
+          "seconds": 0.35294949999661185,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10390580",
+          "seconds": 0.39762550001614727,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10393808",
+          "seconds": 0.23937539997859858,
+          "fresh": 2,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              712.9,
+              null,
+              null,
+              null
+            ],
+            [
+              "Consul",
+              "Consul",
+              712.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10393814",
+          "seconds": 0.3881165999919176,
+          "fresh": 0,
+          "offers": [],
+          "limits": []
+        },
+        {
+          "sku": "W10408280",
+          "seconds": 0.5724023999937344,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              109.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        },
+        {
+          "sku": "W10455522",
+          "seconds": 0.4551490999874659,
+          "fresh": 1,
+          "offers": [
+            [
+              "Brastemp",
+              "Brastemp",
+              44.9,
+              null,
+              null,
+              null
+            ]
+          ],
+          "limits": []
+        }
+      ],
+      "wall": 6.651518099999521,
+      "cpu": 2.6875,
+      "req": {
+        "curl": 32
+      },
+      "peak": 143007744
+    }
+  },
+  "descoberta": {
+    "disc-baseline": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 34.544,
+        "cpu": 7.797,
+        "counts": {
+          "curl": 17,
+          "urllib3": 18,
+          "browser_launch": 2,
+          "scrapy": 4
+        },
+        "rss": 188563456,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "InStock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 4,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "consul",
+            "label": "Consul",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 2,
+            "candidates_found": 6,
+            "open_pages": 3,
+            "unattempted_pages": 0,
+            "failed_pages": 2,
+            "browser_pending": 1,
+            "browser_recovered": 1,
+            "sources": 8,
+            "sellers": 1,
+            "sources_without_identified_seller": 1,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "pending",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          },
+          {
+            "store": "brastemp",
+            "label": "Brastemp",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 4,
+            "unattempted_pages": 0,
+            "failed_pages": 4,
+            "browser_pending": 1,
+            "browser_recovered": 0,
+            "sources": 0,
+            "sellers": 0,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "limited",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio; navegador: Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 25.959,
+        "cpu": 4.875,
+        "counts": {
+          "curl": 9,
+          "urllib3": 3,
+          "scrapy": 4
+        },
+        "rss": 188157952,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            170.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            248.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "InStock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 5,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "consul",
+            "label": "Consul",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 4,
+            "candidates_found": 16,
+            "open_pages": 3,
+            "unattempted_pages": 0,
+            "failed_pages": 2,
+            "browser_pending": 0,
+            "browser_recovered": 1,
+            "sources": 8,
+            "sellers": 1,
+            "sources_without_identified_seller": 1,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "pending",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          },
+          {
+            "store": "brastemp",
+            "label": "Brastemp",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 1,
+            "candidates_found": 0,
+            "open_pages": 3,
+            "unattempted_pages": 0,
+            "failed_pages": 3,
+            "browser_pending": 0,
+            "browser_recovered": 1,
+            "sources": 0,
+            "sellers": 0,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "limited",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio; navegador: Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ],
+    "disc-published": [
+      {
+        "sku": "W11199342",
+        "iteration": 0,
+        "s": 25.844,
+        "cpu": 6.203,
+        "counts": {
+          "curl": 14,
+          "urllib3": 19,
+          "browser_launch": 2,
+          "scrapy": 2
+        },
+        "rss": 171040768,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Não informado",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 2,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "consul",
+            "label": "Consul",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 2,
+            "candidates_found": 12,
+            "open_pages": 3,
+            "unattempted_pages": 0,
+            "failed_pages": 2,
+            "browser_pending": 1,
+            "browser_recovered": 1,
+            "sources": 4,
+            "sellers": 1,
+            "sources_without_identified_seller": 2,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "pending",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          },
+          {
+            "store": "brastemp",
+            "label": "Brastemp",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 0,
+            "candidates_found": 0,
+            "open_pages": 4,
+            "unattempted_pages": 0,
+            "failed_pages": 4,
+            "browser_pending": 1,
+            "browser_recovered": 0,
+            "sources": 0,
+            "sellers": 0,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "limited",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio; navegador: Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "iteration": 1,
+        "s": 17.727,
+        "cpu": 4.062,
+        "counts": {
+          "curl": 5,
+          "urllib3": 6,
+          "scrapy": 3
+        },
+        "rss": 187904000,
+        "off": [
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "in_stock",
+            9.9,
+            8
+          ],
+          [
+            "Consul",
+            "Não informado",
+            69.9,
+            "in_stock",
+            null,
+            null
+          ],
+          [
+            "Consul",
+            "Consul",
+            69.9,
+            "InStock",
+            null,
+            null
+          ]
+        ],
+        "fresh": 4,
+        "limitations": null,
+        "coverage": [
+          {
+            "store": "consul",
+            "label": "Consul",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 4,
+            "candidates_found": 22,
+            "open_pages": 2,
+            "unattempted_pages": 0,
+            "failed_pages": 2,
+            "browser_pending": 0,
+            "browser_recovered": 1,
+            "sources": 6,
+            "sellers": 2,
+            "sources_without_identified_seller": 2,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "limited",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          },
+          {
+            "store": "brastemp",
+            "label": "Brastemp",
+            "searches": 2,
+            "indexed_searches": 2,
+            "seller_pages": 0,
+            "pages_completed": 1,
+            "candidates_found": 0,
+            "open_pages": 3,
+            "unattempted_pages": 0,
+            "failed_pages": 3,
+            "browser_pending": 0,
+            "browser_recovered": 1,
+            "sources": 0,
+            "sellers": 0,
+            "sources_without_identified_seller": 0,
+            "failed_sources": 0,
+            "limited_sources": 0,
+            "failed_sources_without_price": 0,
+            "coverage_status": "limited",
+            "failures": [
+              {
+                "kind": "indexed_search",
+                "status": "SEARCH_MISMATCH",
+                "reason": "Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "indexed_search",
+                "status": "BLOCKED",
+                "reason": "HTTP 202; navegador: Buscador nao retornou anuncios do dominio solicitado"
+              },
+              {
+                "kind": "search",
+                "status": "PARSER_ERROR",
+                "reason": "Busca sem cards nem mensagem de resultado vazio; navegador: Busca sem cards nem mensagem de resultado vazio"
+              }
+            ],
+            "source_failures": [],
+            "limitations": []
+          }
+        ]
+      }
+    ]
+  },
+  "leituras_html": {
+    "antes": [
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 0,
+        "ms": 737.74,
+        "cpu_ms": 750.0,
+        "status": "OK",
+        "rss": 77164544,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 749.485,
+        "cpu_ms": 750.0,
+        "status": "OK",
+        "rss": 84193280,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.015,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 84193280,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.008,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 84193280,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 3.086,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 84246528,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 17.198,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 85209088,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 0,
+        "ms": 427.36,
+        "cpu_ms": 406.25,
+        "status": "OK",
+        "rss": 85225472,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Consul",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": 3,
+            "installment_price": 69.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 0,
+        "ms": 569.402,
+        "cpu_ms": 562.5,
+        "status": "OK",
+        "rss": 86974464,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": 4,
+            "installment_price": 94.52,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 1416.836,
+        "cpu_ms": 1359.375,
+        "status": "OK",
+        "rss": 93315072,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.01,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 93315072,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 0,
+        "ms": 340.311,
+        "cpu_ms": 343.75,
+        "status": "OK",
+        "rss": 89153536,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.009,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 89153536,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 2.031,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 89165824,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 8.251,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 89763840,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 0,
+        "ms": 478.543,
+        "cpu_ms": 468.75,
+        "status": "OK",
+        "rss": 90873856,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 0.014,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 90873856,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 766.739,
+        "cpu_ms": 750.0,
+        "status": "OK",
+        "rss": 91881472,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Gold Service",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": 4,
+            "installment_price": 499.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.012,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 91881472,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 0,
+        "ms": 169.855,
+        "cpu_ms": 156.25,
+        "status": "PARSER_ERROR",
+        "rss": 93306880,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.011,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 93306880,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 3.288,
+        "cpu_ms": 15.625,
+        "status": "LOGIN_REQUIRED",
+        "rss": 93331456,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 14.984,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 94019584,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 2704.758,
+        "cpu_ms": 2671.875,
+        "status": "OK",
+        "rss": 103645184,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 730.715,
+        "cpu_ms": 718.75,
+        "status": "OK",
+        "rss": 110747648,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 2.993,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 110755840,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 13.369,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 111214592,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 3330.231,
+        "cpu_ms": 3187.5,
+        "status": "OK",
+        "rss": 113770496,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Amazon",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 1,
+        "ms": 517.676,
+        "cpu_ms": 500.0,
+        "status": "OK",
+        "rss": 116748288,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 767.993,
+        "cpu_ms": 765.625,
+        "status": "OK",
+        "rss": 123523072,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.005,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 123523072,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.003,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 123523072,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 3.005,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 123568128,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 11.748,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 124395520,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 1,
+        "ms": 451.913,
+        "cpu_ms": 453.125,
+        "status": "OK",
+        "rss": 128438272,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Consul",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": 3,
+            "installment_price": 69.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 1,
+        "ms": 657.527,
+        "cpu_ms": 625.0,
+        "status": "OK",
+        "rss": 132993024,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": 4,
+            "installment_price": 94.52,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 1717.008,
+        "cpu_ms": 1687.5,
+        "status": "OK",
+        "rss": 114356224,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.015,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 114356224,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 1,
+        "ms": 335.298,
+        "cpu_ms": 312.5,
+        "status": "OK",
+        "rss": 116117504,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.008,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 116117504,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 2.392,
+        "cpu_ms": 15.625,
+        "status": "LOGIN_REQUIRED",
+        "rss": 116170752,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 11.957,
+        "cpu_ms": 0.0,
+        "status": "PARSER_ERROR",
+        "rss": 116822016,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 1,
+        "ms": 538.046,
+        "cpu_ms": 546.875,
+        "status": "OK",
+        "rss": 119840768,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 0.004,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 119840768,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 794.292,
+        "cpu_ms": 781.25,
+        "status": "OK",
+        "rss": 111882240,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Gold Service",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": 4,
+            "installment_price": 499.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.014,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 111882240,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 1,
+        "ms": 131.44,
+        "cpu_ms": 125.0,
+        "status": "PARSER_ERROR",
+        "rss": 113311744,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.01,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 113311744,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 3.046,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 113315840,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 10.646,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 113864704,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 2394.077,
+        "cpu_ms": 2359.375,
+        "status": "OK",
+        "rss": 121057280,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 673.291,
+        "cpu_ms": 656.25,
+        "status": "OK",
+        "rss": 123748352,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 2.305,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 123834368,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 8.296,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 124735488,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 3170.993,
+        "cpu_ms": 3140.625,
+        "status": "OK",
+        "rss": 127602688,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Amazon",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 2,
+        "ms": 681.034,
+        "cpu_ms": 687.5,
+        "status": "OK",
+        "rss": 128565248,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 913.961,
+        "cpu_ms": 906.25,
+        "status": "OK",
+        "rss": 111804416,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.008,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 111804416,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.004,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 111804416,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.086,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 111853568,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 12.651,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 112750592,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 2,
+        "ms": 441.626,
+        "cpu_ms": 421.875,
+        "status": "OK",
+        "rss": 116355072,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Consul",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": 3,
+            "installment_price": 69.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 2,
+        "ms": 652.908,
+        "cpu_ms": 656.25,
+        "status": "OK",
+        "rss": 118108160,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": 4,
+            "installment_price": 94.52,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 1464.071,
+        "cpu_ms": 1437.5,
+        "status": "OK",
+        "rss": 111534080,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.008,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 111534080,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 2,
+        "ms": 243.96,
+        "cpu_ms": 250.0,
+        "status": "OK",
+        "rss": 113238016,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.009,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 113238016,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.972,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 113287168,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 13.843,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 113770496,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 2,
+        "ms": 417.228,
+        "cpu_ms": 406.25,
+        "status": "OK",
+        "rss": 117755904,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 0.008,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 117755904,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 498.232,
+        "cpu_ms": 500.0,
+        "status": "OK",
+        "rss": 118747136,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Gold Service",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": 4,
+            "installment_price": 499.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.009,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 118747136,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 2,
+        "ms": 100.462,
+        "cpu_ms": 109.375,
+        "status": "PARSER_ERROR",
+        "rss": 119300096,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.006,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 119300096,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 1.973,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 119312384,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 8.099,
+        "cpu_ms": 0.0,
+        "status": "PARSER_ERROR",
+        "rss": 119488512,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 2277.748,
+        "cpu_ms": 2250.0,
+        "status": "OK",
+        "rss": 125063168,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 662.293,
+        "cpu_ms": 640.625,
+        "status": "OK",
+        "rss": 114098176,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.263,
+        "cpu_ms": 15.625,
+        "status": "LOGIN_REQUIRED",
+        "rss": 114245632,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 16.447,
+        "cpu_ms": 0.0,
+        "status": "PARSER_ERROR",
+        "rss": 115003392,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 3363.101,
+        "cpu_ms": 3234.375,
+        "status": "OK",
+        "rss": 124989440,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Amazon",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      }
+    ],
+    "depois": [
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 0,
+        "ms": 251.589,
+        "cpu_ms": 234.375,
+        "status": "OK",
+        "rss": 72560640,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 420.631,
+        "cpu_ms": 359.375,
+        "status": "OK",
+        "rss": 77508608,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.029,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 77508608,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.011,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 77508608,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 3.65,
+        "cpu_ms": 15.625,
+        "status": "LOGIN_REQUIRED",
+        "rss": 77672448,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 14.803,
+        "cpu_ms": 0.0,
+        "status": "PARSER_ERROR",
+        "rss": 78725120,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 0,
+        "ms": 36.813,
+        "cpu_ms": 46.875,
+        "status": "OK",
+        "rss": 80855040,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Não informado",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 0,
+        "ms": 221.641,
+        "cpu_ms": 218.75,
+        "status": "OK",
+        "rss": 81129472,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 711.41,
+        "cpu_ms": 687.5,
+        "status": "OK",
+        "rss": 88702976,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.015,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 88702976,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 0,
+        "ms": 313.964,
+        "cpu_ms": 312.5,
+        "status": "OK",
+        "rss": 86069248,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.005,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 86069248,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 1.55,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 86118400,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 8.972,
+        "cpu_ms": 0.0,
+        "status": "PARSER_ERROR",
+        "rss": 87023616,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 0,
+        "ms": 388.093,
+        "cpu_ms": 390.625,
+        "status": "OK",
+        "rss": 90234880,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 90234880,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 0,
+        "ms": 341.268,
+        "cpu_ms": 312.5,
+        "status": "OK",
+        "rss": 90689536,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Embraco",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 0,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 90689536,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 0,
+        "ms": 268.716,
+        "cpu_ms": 265.625,
+        "status": "OK",
+        "rss": 91590656,
+        "offers": [
+          {
+            "price": 263.7,
+            "seller": "Dufrio",
+            "brand": "Embraco",
+            "availability": "in_stock",
+            "cash_price": 263.7,
+            "installment_count": 5,
+            "installment_price": 293.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 0.015,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 91590656,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 2.14,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 91602944,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 18.525,
+        "cpu_ms": 31.25,
+        "status": "PARSER_ERROR",
+        "rss": 88965120,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 1193.493,
+        "cpu_ms": 1171.875,
+        "status": "OK",
+        "rss": 98996224,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 0,
+        "ms": 631.98,
+        "cpu_ms": 609.375,
+        "status": "OK",
+        "rss": 105689088,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 0,
+        "ms": 2.823,
+        "cpu_ms": 15.625,
+        "status": "LOGIN_REQUIRED",
+        "rss": 105689088,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 0,
+        "ms": 14.198,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 105984000,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 0,
+        "ms": 1753.745,
+        "cpu_ms": 1734.375,
+        "status": "OK",
+        "rss": 106352640,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Brastemp",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 1,
+        "ms": 209.808,
+        "cpu_ms": 203.125,
+        "status": "OK",
+        "rss": 107167744,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 441.845,
+        "cpu_ms": 453.125,
+        "status": "OK",
+        "rss": 108572672,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 108572672,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.007,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 108572672,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 3.725,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 108572672,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 16.058,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 109002752,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 1,
+        "ms": 37.824,
+        "cpu_ms": 31.25,
+        "status": "OK",
+        "rss": 110538752,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Não informado",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 1,
+        "ms": 203.374,
+        "cpu_ms": 203.125,
+        "status": "OK",
+        "rss": 110702592,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 760.396,
+        "cpu_ms": 765.625,
+        "status": "OK",
+        "rss": 113455104,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 113455104,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 1,
+        "ms": 294.935,
+        "cpu_ms": 296.875,
+        "status": "OK",
+        "rss": 115458048,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.012,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 115458048,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 2.94,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 115499008,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 14.796,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 115818496,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 1,
+        "ms": 539.026,
+        "cpu_ms": 500.0,
+        "status": "OK",
+        "rss": 97398784,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 97398784,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 1,
+        "ms": 376.257,
+        "cpu_ms": 343.75,
+        "status": "OK",
+        "rss": 98660352,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Embraco",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 1,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 98660352,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 1,
+        "ms": 298.536,
+        "cpu_ms": 296.875,
+        "status": "OK",
+        "rss": 100302848,
+        "offers": [
+          {
+            "price": 263.7,
+            "seller": "Dufrio",
+            "brand": "Embraco",
+            "availability": "in_stock",
+            "cash_price": 263.7,
+            "installment_count": 5,
+            "installment_price": 293.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 100302848,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 3.141,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 100327424,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 20.977,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 97361920,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 1218.426,
+        "cpu_ms": 1203.125,
+        "status": "OK",
+        "rss": 105881600,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 1,
+        "ms": 633.409,
+        "cpu_ms": 625.0,
+        "status": "OK",
+        "rss": 109780992,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 1,
+        "ms": 1.973,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 109780992,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 1,
+        "ms": 13.119,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 110657536,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 1,
+        "ms": 1682.901,
+        "cpu_ms": 1687.5,
+        "status": "OK",
+        "rss": 110346240,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Brastemp",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "friolar",
+        "iteration": 2,
+        "ms": 213.641,
+        "cpu_ms": 203.125,
+        "status": "OK",
+        "rss": 110936064,
+        "offers": [
+          {
+            "price": 122.99,
+            "seller": "Friolar",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 122.99,
+            "installment_count": 5,
+            "installment_price": 146.85,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 394.85,
+        "cpu_ms": 406.25,
+        "status": "OK",
+        "rss": 112254976,
+        "offers": [
+          {
+            "price": 95.97,
+            "seller": "Gold Service",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 95.97,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11199342",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.012,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 112254976,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.007,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 112254976,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.43,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 112300032,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 14.334,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 112807936,
+        "offers": []
+      },
+      {
+        "sku": "W11199342",
+        "store": "consul",
+        "iteration": 2,
+        "ms": 33.303,
+        "cpu_ms": 31.25,
+        "status": "OK",
+        "rss": 114094080,
+        "offers": [
+          {
+            "price": 69.9,
+            "seller": "Não informado",
+            "brand": "Consul",
+            "availability": "in_stock",
+            "cash_price": 69.9,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "friolar",
+        "iteration": 2,
+        "ms": 201.053,
+        "cpu_ms": 171.875,
+        "status": "OK",
+        "rss": 114401280,
+        "offers": [
+          {
+            "price": 15.42,
+            "seller": "Friolar",
+            "brand": "Brastemp, Consul",
+            "availability": "in_stock",
+            "cash_price": 15.42,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 719.718,
+        "cpu_ms": 718.75,
+        "status": "OK",
+        "rss": 115433472,
+        "offers": [
+          {
+            "price": 14.06,
+            "seller": "Gold Service",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 14.06,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 115433472,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "dufrio",
+        "iteration": 2,
+        "ms": 292.1,
+        "cpu_ms": 296.875,
+        "status": "OK",
+        "rss": 116887552,
+        "offers": [
+          {
+            "price": 10.89,
+            "seller": "Dufrio",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 10.89,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.014,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 116887552,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 3.21,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 116895744,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 14.305,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 117305344,
+        "offers": []
+      },
+      {
+        "sku": "W10531315",
+        "store": "consul",
+        "iteration": 2,
+        "ms": 398.511,
+        "cpu_ms": 390.625,
+        "status": "OK",
+        "rss": 119177216,
+        "offers": [
+          {
+            "price": 21.9,
+            "seller": "Consul",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 21.9,
+            "installment_count": 1,
+            "installment_price": 21.9,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W10531315",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 0.013,
+        "cpu_ms": 0.0,
+        "status": "503",
+        "rss": 119177216,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "gold_service",
+        "iteration": 2,
+        "ms": 470.431,
+        "cpu_ms": 468.75,
+        "status": "OK",
+        "rss": 96354304,
+        "offers": [
+          {
+            "price": 361.86,
+            "seller": "Gold Service",
+            "brand": "Embraco",
+            "availability": "out_of_stock",
+            "cash_price": 361.86,
+            "installment_count": null,
+            "installment_price": null,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "mg_parts",
+        "iteration": 2,
+        "ms": 0.016,
+        "cpu_ms": 0.0,
+        "status": "429",
+        "rss": 96354304,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "dufrio",
+        "iteration": 2,
+        "ms": 265.119,
+        "cpu_ms": 265.625,
+        "status": "OK",
+        "rss": 97894400,
+        "offers": [
+          {
+            "price": 263.7,
+            "seller": "Dufrio",
+            "brand": "Embraco",
+            "availability": "in_stock",
+            "cash_price": 263.7,
+            "installment_count": 5,
+            "installment_price": 293.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "W11647660",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 0.014,
+        "cpu_ms": 0.0,
+        "status": "403",
+        "rss": 97894400,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.54,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 97943552,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 12.451,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 98689024,
+        "offers": []
+      },
+      {
+        "sku": "W11647660",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 1217.249,
+        "cpu_ms": 1187.5,
+        "status": "OK",
+        "rss": 106262528,
+        "offers": [
+          {
+            "price": 246.9,
+            "seller": "Refricril Ar Condicionados",
+            "brand": "Embraco",
+            "availability": null,
+            "cash_price": 246.9,
+            "installment_count": 6,
+            "installment_price": 260.1,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "magalu",
+        "iteration": 2,
+        "ms": 634.919,
+        "cpu_ms": 625.0,
+        "status": "OK",
+        "rss": 110682112,
+        "offers": [
+          {
+            "price": 2194.5,
+            "seller": "fastshop2-Magalu",
+            "brand": "Brastemp",
+            "availability": "in_stock",
+            "cash_price": 2194.5,
+            "installment_count": null,
+            "installment_price": 2789.0,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "mercado_livre",
+        "iteration": 2,
+        "ms": 2.49,
+        "cpu_ms": 0.0,
+        "status": "LOGIN_REQUIRED",
+        "rss": 110776320,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "shopee",
+        "iteration": 2,
+        "ms": 13.407,
+        "cpu_ms": 15.625,
+        "status": "PARSER_ERROR",
+        "rss": 111185920,
+        "offers": []
+      },
+      {
+        "sku": "BWF18AB",
+        "store": "amazon",
+        "iteration": 2,
+        "ms": 1710.824,
+        "cpu_ms": 1703.125,
+        "status": "OK",
+        "rss": 109600768,
+        "offers": [
+          {
+            "price": 2207.9,
+            "seller": "Fast Shop Loja Oficial",
+            "brand": "Brastemp",
+            "availability": null,
+            "cash_price": 2207.9,
+            "installment_count": 12,
+            "installment_price": 2324.88,
+            "shipping_cost": null,
+            "delivery_min_days": null,
+            "delivery_max_days": null
+          }
+        ]
+      }
+    ]
+  },
+  "qualidade": {
+    "antes": [
+      {
+        "page_sku": "W11199342",
+        "asked": "W11199342",
+        "store": "friolar",
+        "positive": true,
+        "reference_price": 122.99,
+        "reference_seller": "Friolar",
+        "found": [
+          [
+            122.99,
+            "Friolar"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W10531315",
+        "store": "friolar",
+        "positive": false,
+        "reference_price": 122.99,
+        "reference_seller": "Friolar",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W11199342",
+        "store": "gold_service",
+        "positive": true,
+        "reference_price": 95.97,
+        "reference_seller": "Gold Service",
+        "found": [
+          [
+            95.97,
+            "Gold Service"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W10531315",
+        "store": "gold_service",
+        "positive": false,
+        "reference_price": 95.97,
+        "reference_seller": "Gold Service",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "friolar",
+        "positive": true,
+        "reference_price": 15.42,
+        "reference_seller": "Friolar",
+        "found": [
+          [
+            15.42,
+            "Friolar"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "friolar",
+        "positive": false,
+        "reference_price": 15.42,
+        "reference_seller": "Friolar",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "gold_service",
+        "positive": true,
+        "reference_price": 14.06,
+        "reference_seller": "Gold Service",
+        "found": [
+          [
+            14.06,
+            "Gold Service"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "gold_service",
+        "positive": false,
+        "reference_price": 14.06,
+        "reference_seller": "Gold Service",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "dufrio",
+        "positive": true,
+        "reference_price": 10.89,
+        "reference_seller": "Dufrio",
+        "found": [
+          [
+            10.89,
+            "Dufrio"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "dufrio",
+        "positive": false,
+        "reference_price": 10.89,
+        "reference_seller": "Dufrio",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "W11647660",
+        "store": "dufrio",
+        "positive": true,
+        "reference_price": 263.7,
+        "reference_seller": "Dufrio",
+        "found": [],
+        "classification": "FN"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "BWF18AB",
+        "store": "dufrio",
+        "positive": false,
+        "reference_price": 263.7,
+        "reference_seller": "Dufrio",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "W11647660",
+        "store": "amazon",
+        "positive": true,
+        "reference_price": 246.9,
+        "reference_seller": "Refricril Ar Condicionados",
+        "found": [
+          [
+            246.9,
+            "Refricril Ar Condicionados"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "BWF18AB",
+        "store": "amazon",
+        "positive": false,
+        "reference_price": 246.9,
+        "reference_seller": "Refricril Ar Condicionados",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "BWF18AB",
+        "store": "amazon",
+        "positive": true,
+        "reference_price": 2207.9,
+        "reference_seller": "Fast Shop Loja Oficial",
+        "found": [
+          [
+            2207.9,
+            "Fast Shop Loja Oficial"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "W11647660",
+        "store": "amazon",
+        "positive": false,
+        "reference_price": 2207.9,
+        "reference_seller": "Fast Shop Loja Oficial",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "BWF18AB",
+        "store": "magalu",
+        "positive": true,
+        "reference_price": 2194.5,
+        "reference_seller": "fastshop2-Magalu",
+        "found": [
+          [
+            2194.5,
+            "fastshop2-Magalu"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "W11647660",
+        "store": "magalu",
+        "positive": false,
+        "reference_price": 2194.5,
+        "reference_seller": "fastshop2-Magalu",
+        "found": [],
+        "classification": "TN"
+      }
+    ],
+    "depois": [
+      {
+        "page_sku": "W11199342",
+        "asked": "W11199342",
+        "store": "friolar",
+        "positive": true,
+        "reference_price": 122.99,
+        "reference_seller": "Friolar",
+        "found": [
+          [
+            122.99,
+            "Friolar"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W10531315",
+        "store": "friolar",
+        "positive": false,
+        "reference_price": 122.99,
+        "reference_seller": "Friolar",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W11199342",
+        "store": "gold_service",
+        "positive": true,
+        "reference_price": 95.97,
+        "reference_seller": "Gold Service",
+        "found": [
+          [
+            95.97,
+            "Gold Service"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11199342",
+        "asked": "W10531315",
+        "store": "gold_service",
+        "positive": false,
+        "reference_price": 95.97,
+        "reference_seller": "Gold Service",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "friolar",
+        "positive": true,
+        "reference_price": 15.42,
+        "reference_seller": "Friolar",
+        "found": [
+          [
+            15.42,
+            "Friolar"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "friolar",
+        "positive": false,
+        "reference_price": 15.42,
+        "reference_seller": "Friolar",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "gold_service",
+        "positive": true,
+        "reference_price": 14.06,
+        "reference_seller": "Gold Service",
+        "found": [
+          [
+            14.06,
+            "Gold Service"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "gold_service",
+        "positive": false,
+        "reference_price": 14.06,
+        "reference_seller": "Gold Service",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W10531315",
+        "store": "dufrio",
+        "positive": true,
+        "reference_price": 10.89,
+        "reference_seller": "Dufrio",
+        "found": [
+          [
+            10.89,
+            "Dufrio"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W10531315",
+        "asked": "W11199342",
+        "store": "dufrio",
+        "positive": false,
+        "reference_price": 10.89,
+        "reference_seller": "Dufrio",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "W11647660",
+        "store": "dufrio",
+        "positive": true,
+        "reference_price": 263.7,
+        "reference_seller": "Dufrio",
+        "found": [
+          [
+            263.7,
+            "Dufrio"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "BWF18AB",
+        "store": "dufrio",
+        "positive": false,
+        "reference_price": 263.7,
+        "reference_seller": "Dufrio",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "W11647660",
+        "store": "amazon",
+        "positive": true,
+        "reference_price": 246.9,
+        "reference_seller": "Refricril Ar Condicionados",
+        "found": [
+          [
+            246.9,
+            "Refricril Ar Condicionados"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "W11647660",
+        "asked": "BWF18AB",
+        "store": "amazon",
+        "positive": false,
+        "reference_price": 246.9,
+        "reference_seller": "Refricril Ar Condicionados",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "BWF18AB",
+        "store": "amazon",
+        "positive": true,
+        "reference_price": 2207.9,
+        "reference_seller": "Fast Shop Loja Oficial",
+        "found": [
+          [
+            2207.9,
+            "Fast Shop Loja Oficial"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "W11647660",
+        "store": "amazon",
+        "positive": false,
+        "reference_price": 2207.9,
+        "reference_seller": "Fast Shop Loja Oficial",
+        "found": [],
+        "classification": "TN"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "BWF18AB",
+        "store": "magalu",
+        "positive": true,
+        "reference_price": 2194.5,
+        "reference_seller": "fastshop2-Magalu",
+        "found": [
+          [
+            2194.5,
+            "fastshop2-Magalu"
+          ]
+        ],
+        "classification": "TP"
+      },
+      {
+        "page_sku": "BWF18AB",
+        "asked": "W11647660",
+        "store": "magalu",
+        "positive": false,
+        "reference_price": 2194.5,
+        "reference_seller": "fastshop2-Magalu",
+        "found": [],
+        "classification": "TN"
+      }
+    ]
+  },
+  "mercados": {
+    "shopee": [
+      {
+        "sku": "W11199342",
+        "state": "pending_verification"
+      }
+    ],
+    "mercado_livre": [
+      {
+        "sku": "W11199342",
+        "state": "BLOCKED"
+      }
+    ]
+  },
+  "consulta_complementar": [
+    {
+      "sku": "IF44",
+      "store": "electrolux",
+      "http": 200,
+      "status": "OK",
+      "offers": [
+        {
+          "brand": "Electrolux",
+          "seller": "Electrolux",
+          "price": 2899.0,
+          "availability": "in_stock"
+        },
+        {
+          "brand": "Electrolux",
+          "seller": "Electrolux",
+          "price": 2899.0,
+          "availability": "in_stock"
+        }
+      ],
+      "network_s": 1.3656990000163205,
+      "error": null
+    },
+    {
+      "sku": "MA512W150A",
+      "store": "midea",
+      "http": 200,
+      "status": "OK",
+      "offers": [
+        {
+          "brand": "Midea",
+          "seller": "Midea",
+          "price": 2099.0,
+          "availability": "in_stock"
+        }
+      ],
+      "network_s": 0.4438224000041373,
+      "error": null
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "brastemp",
+      "http": 200,
+      "status": "OK",
+      "offers": [
+        {
+          "brand": "Brastemp",
+          "seller": "brastemp",
+          "price": 2086.88,
+          "availability": "in_stock",
+          "installment_count": 8
+        }
+      ],
+      "network_s": 0.2847235999943223,
+      "error": null
+    },
+    {
+      "sku": "326047477",
+      "store": "comclick",
+      "http": 200,
+      "status": "OK",
+      "offers": [
+        {
+          "brand": "Brastemp",
+          "seller": "ComClick",
+          "price": 149.6,
+          "availability": "in_stock"
+        }
+      ],
+      "network_s": 0.6381887999887113,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "refrigeracao_mota",
+      "http": 200,
+      "status": "OK",
+      "offers": [
+        {
+          "brand": "Brastemp",
+          "seller": "Refrigeração Mota",
+          "price": 18.47,
+          "availability": "in_stock"
+        }
+      ],
+      "network_s": 3.307737900002394,
+      "error": null
+    },
+    {
+      "sku": "BRM46MB",
+      "store": "leroy_merlin",
+      "http": 403,
+      "status": null,
+      "offers": null,
+      "network_s": 0.3216952999937348,
+      "error": null
+    }
+  ],
+  "grafo": [
+    {
+      "sku": "W11199342",
+      "store": "friolar",
+      "same": true,
+      "nodes": 10,
+      "times": {
+        "classic": [
+          0.15625,
+          0.15625,
+          0.15625
+        ],
+        "dispatch": [
+          0.015625,
+          0.015625,
+          0.015625
+        ]
+      }
+    },
+    {
+      "sku": "W11199342",
+      "store": "gold_service",
+      "same": true,
+      "nodes": 10,
+      "times": {
+        "classic": [
+          0.1875,
+          0.140625,
+          0.171875
+        ],
+        "dispatch": [
+          0.171875,
+          0.1875,
+          0.203125
+        ]
+      }
+    },
+    {
+      "sku": "W11199342",
+      "store": "consul",
+      "same": true,
+      "nodes": 6,
+      "times": {
+        "classic": [
+          0.15625,
+          0.140625,
+          0.140625
+        ],
+        "dispatch": [
+          0.015625,
+          0.015625,
+          0.015625
+        ]
+      }
+    },
+    {
+      "sku": "W10531315",
+      "store": "friolar",
+      "same": true,
+      "nodes": 10,
+      "times": {
+        "classic": [
+          0.140625,
+          0.234375,
+          0.140625
+        ],
+        "dispatch": [
+          0.015625,
+          0.03125,
+          0.03125
+        ]
+      }
+    },
+    {
+      "sku": "W10531315",
+      "store": "gold_service",
+      "same": true,
+      "nodes": 10,
+      "times": {
+        "classic": [
+          0.3125,
+          0.328125,
+          0.3125
+        ],
+        "dispatch": [
+          0.328125,
+          0.3125,
+          0.34375
+        ]
+      }
+    },
+    {
+      "sku": "W10531315",
+      "store": "dufrio",
+      "same": true,
+      "nodes": 2,
+      "times": {
+        "classic": [
+          0.109375,
+          0.109375,
+          0.125
+        ],
+        "dispatch": [
+          0.171875,
+          0.140625,
+          0.15625
+        ]
+      }
+    },
+    {
+      "sku": "W10531315",
+      "store": "consul",
+      "same": true,
+      "nodes": 3,
+      "times": {
+        "classic": [
+          0.171875,
+          0.203125,
+          0.1875
+        ],
+        "dispatch": [
+          0.203125,
+          0.203125,
+          0.296875
+        ]
+      }
+    },
+    {
+      "sku": "W11647660",
+      "store": "gold_service",
+      "same": true,
+      "nodes": 10,
+      "times": {
+        "classic": [
+          0.171875,
+          0.15625,
+          0.109375
+        ],
+        "dispatch": [
+          0.171875,
+          0.1875,
+          0.140625
+        ]
+      }
+    },
+    {
+      "sku": "W11647660",
+      "store": "dufrio",
+      "same": true,
+      "nodes": 2,
+      "times": {
+        "classic": [
+          0.140625,
+          0.140625,
+          0.140625
+        ],
+        "dispatch": [
+          0.140625,
+          0.109375,
+          0.125
+        ]
+      }
+    },
+    {
+      "sku": "W11647660",
+      "store": "amazon",
+      "same": true,
+      "nodes": 0,
+      "times": {
+        "classic": [
+          0.796875,
+          0.890625,
+          0.921875
+        ],
+        "dispatch": [
+          0.09375,
+          0.09375,
+          0.09375
+        ]
+      }
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "magalu",
+      "same": true,
+      "nodes": 2,
+      "times": {
+        "classic": [
+          0.25,
+          0.265625,
+          0.25
+        ],
+        "dispatch": [
+          0.28125,
+          0.28125,
+          0.296875
+        ]
+      }
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "amazon",
+      "same": true,
+      "nodes": 0,
+      "times": {
+        "classic": [
+          1.15625,
+          1.21875,
+          1.1875
+        ],
+        "dispatch": [
+          0.125,
+          0.109375,
+          0.125
+        ]
+      }
+    }
+  ],
+  "rede": [
+    {
+      "client": "Requests",
+      "phase": "cold",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.8601329999801237,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.3342250999994576,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 1.2218599999905564,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "Requests",
+      "phase": "warm",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.625064799998654,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.07813760000863113,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 0.6200365000113379,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "HTTPX",
+      "phase": "cold",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.17285139998421073,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.17025379999540746,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 1.1743549999955576,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "HTTPX",
+      "phase": "warm",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.0744055999966804,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.07545309999841265,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 0.6018595999921672,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "HTTPX",
+      "phase": "cold",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.2854090000037104,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.2381458999880124,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 1.1866509999963455,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "HTTPX",
+      "phase": "warm",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.29135640000458807,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.2671161000034772,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 0.49516680001397617,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "Requests",
+      "phase": "cold",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.18599230001564138,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.30945109997992404,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 1.411180199997034,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    },
+    {
+      "client": "Requests",
+      "phase": "warm",
+      "rows": [
+        {
+          "sku": "W11199342",
+          "store": "friolar",
+          "s": 0.059376100020017475,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W10531315",
+          "store": "gold_service",
+          "s": 0.16754699999000877,
+          "http": 200,
+          "offer": true
+        },
+        {
+          "sku": "W11647660",
+          "store": "dufrio",
+          "s": 0.5139275999972597,
+          "http": 200,
+          "offer": true
+        }
+      ]
+    }
+  ],
+  "parser_sintetico_sobre_paginas_reais": {
+    "BeautifulSoup/html.parser": {
+      "s": [
+        2.0273621999949683,
+        2.09493890000158,
+        2.0745549999992363
+      ],
+      "same": true,
+      "documents": 12
+    },
+    "BeautifulSoup/lxml": {
+      "s": [
+        1.580830999999307,
+        1.516117999999551,
+        1.6473232999851461
+      ],
+      "same": true,
+      "documents": 12
+    },
+    "lxml": {
+      "s": [
+        0.3104313999938313,
+        0.2865429999947082,
+        0.2963025000062771
+      ],
+      "same": true,
+      "documents": 12
+    },
+    "selectolax": {
+      "s": [
+        0.08925339998677373,
+        0.08369560001301579,
+        0.08301070000743493
+      ],
+      "same": true,
+      "documents": 12
+    },
+    "json": {
+      "s": [
+        0.021113300026627257,
+        0.021475399989867583,
+        0.014836099988315254
+      ],
+      "same": true,
+      "documents": 900
+    },
+    "orjson": {
+      "s": [
+        0.002771200001006946,
+        0.001987600000575185,
+        0.0029892000020481646
+      ],
+      "same": false,
+      "documents": 900
+    }
+  },
+  "planejamento": [
+    [
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 19882,
+        "seconds": 2.54169909999473,
+        "cpu": 2.453125
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 19882,
+        "seconds": 2.691958199982764,
+        "cpu": 2.59375
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 19882,
+        "seconds": 3.1921733999915887,
+        "cpu": 3.09375
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 19882,
+        "seconds": 2.777264300006209,
+        "cpu": 2.671875
+      }
+    ],
+    [
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 6,
+        "seconds": 0.6081740999943577,
+        "cpu": 0.609375
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 6,
+        "seconds": 0.5227301999984775,
+        "cpu": 0.484375
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 6,
+        "seconds": 0.58682540000882,
+        "cpu": 0.546875
+      },
+      {
+        "rows": 9765,
+        "skus": 300,
+        "due": 9085,
+        "digest": "3ab103d5c993f8d1405a88053985f6f1d7fd35fbeaee9ed2977a4332b20b2cd7",
+        "reads": 6,
+        "seconds": 0.6262580000038724,
+        "cpu": 0.609375
+      }
+    ]
+  ],
+  "persistencia": [
+    [
+      {
+        "jobs": 100,
+        "skus": 32,
+        "quotes": 1080,
+        "selects": 1181,
+        "wall": 3.5550564999866765,
+        "cpu": 3.375,
+        "digest": "1819f3fab8fe38ec5403af9be9ea978774edc68d4ff55f300333a70dd8455ab1"
+      },
+      {
+        "jobs": 100,
+        "skus": 32,
+        "quotes": 1080,
+        "selects": 101,
+        "wall": 0.641126099973917,
+        "cpu": 0.625,
+        "digest": "1819f3fab8fe38ec5403af9be9ea978774edc68d4ff55f300333a70dd8455ab1"
+      }
+    ],
+    [
+      {
+        "jobs": 100,
+        "skus": 32,
+        "quotes": 1080,
+        "selects": 309,
+        "wall": 2.4881797000125516,
+        "cpu": 2.453125,
+        "digest": "1819f3fab8fe38ec5403af9be9ea978774edc68d4ff55f300333a70dd8455ab1"
+      },
+      {
+        "jobs": 100,
+        "skus": 32,
+        "quotes": 1080,
+        "selects": 101,
+        "wall": 0.6592066000157502,
+        "cpu": 0.65625,
+        "digest": "1819f3fab8fe38ec5403af9be9ea978774edc68d4ff55f300333a70dd8455ab1"
+      }
+    ]
+  ],
+  "respostas_publicas": [
+    {
+      "sku": "W11199342",
+      "store": "friolar",
+      "http": 200,
+      "requests": 1,
+      "network_s": 1.074,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "gold_service",
+      "http": 200,
+      "requests": 1,
+      "network_s": 1.8486,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "mg_parts",
+      "http": 429,
+      "requests": 1,
+      "network_s": 0.4542,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "magalu",
+      "http": 403,
+      "requests": 1,
+      "network_s": 0.2638,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "mercado_livre",
+      "http": 200,
+      "requests": 2,
+      "network_s": 0.6272,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "shopee",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.882,
+      "error": null
+    },
+    {
+      "sku": "W11199342",
+      "store": "consul",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.2255,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "friolar",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.4987,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "gold_service",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.6405,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "mg_parts",
+      "http": 429,
+      "requests": 1,
+      "network_s": 0.2826,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "dufrio",
+      "http": 200,
+      "requests": 2,
+      "network_s": 1.2628,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "magalu",
+      "http": 403,
+      "requests": 1,
+      "network_s": 0.1572,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "mercado_livre",
+      "http": 200,
+      "requests": 2,
+      "network_s": 0.5042,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "shopee",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.8233,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "consul",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.2465,
+      "error": null
+    },
+    {
+      "sku": "W10531315",
+      "store": "amazon",
+      "http": 503,
+      "requests": 1,
+      "network_s": 0.3372,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "gold_service",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.5024,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "mg_parts",
+      "http": 429,
+      "requests": 1,
+      "network_s": 0.335,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "dufrio",
+      "http": 200,
+      "requests": 1,
+      "network_s": 1.0081,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "magalu",
+      "http": 403,
+      "requests": 1,
+      "network_s": 0.2262,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "mercado_livre",
+      "http": 200,
+      "requests": 2,
+      "network_s": 0.6329,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "shopee",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.7828,
+      "error": null
+    },
+    {
+      "sku": "W11647660",
+      "store": "amazon",
+      "http": 200,
+      "requests": 1,
+      "network_s": 1.8572,
+      "error": null
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "magalu",
+      "http": 200,
+      "requests": 2,
+      "network_s": 0.7282,
+      "error": null
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "mercado_livre",
+      "http": 200,
+      "requests": 2,
+      "network_s": 0.4897,
+      "error": null
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "shopee",
+      "http": 200,
+      "requests": 1,
+      "network_s": 0.8351,
+      "error": null
+    },
+    {
+      "sku": "BWF18AB",
+      "store": "amazon",
+      "http": 200,
+      "requests": 1,
+      "network_s": 1.7979,
+      "error": null
+    }
+  ]
+}

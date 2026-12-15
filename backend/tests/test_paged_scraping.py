@@ -20,6 +20,60 @@ from services.store_registry import TARGET_STORES
 
 
 class PagedScrapingTests(unittest.TestCase):
+    def test_search_terms_overlap_but_exact_cursor_is_applied_first(self):
+        from threading import Barrier, get_ident
+        identity = ProductIdentity(sku='W10531315', name='Sensor Brastemp')
+        store = {'key': 'friolar'}
+        exact = search_url('friolar', identity.sku)
+        gate = Barrier(2, timeout=4)
+        owner = get_ident()
+        def read(url, timeout, diagnostics):
+            self.assertNotEqual(get_ident(), owner)
+            gate.wait()
+            is_exact = url == exact
+            return [{'url': url, 'price': 29 if is_exact else 35}], None if is_exact else url+'?page=2', True
+        def covered(store_key, product, term, items, previous, timeout):
+            self.assertEqual(get_ident(), owner)
+            self.assertEqual([r['price'] for r in previous], [29])
+            return True
+        with patch('services.scrape_pagination.fetch_search_page', side_effect=lambda store, url, timeout, **kw: read(url, timeout, **kw)), patch(
+                'services.specialty_search_index.covered_description_page', side_effect=covered) as coverage:
+            rows = discover_html_pages(self.db, identity, store, 5, dict(parallel_pages=True, seller_page_workers=2))
+        coverage.assert_called_once()
+        self.assertEqual([r['price'] for r in rows], [29,35])
+        self.assertTrue(all(c.completed for c in self.db.query(ScrapeCursor).filter_by(store='friolar')))
+
+    def test_parallel_seller_http_preserves_pages_prices_and_resume(self):
+        from threading import Barrier, get_ident
+        from services.scrape_pagination import discover_html_pages
+        store = {'key': 'amazon'}
+        gate = Barrier(2, timeout=4)
+        owner = get_ident()
+        calls = []
+        for i in range(2):
+            asin = f'B{i:09}'
+            url = f'https://www.amazon.com.br/gp/offer-listing/{asin}'
+            self.db.add(ScrapeCursor(sku=self.identity.sku, store='amazon', kind='seller_offers',
+                                     key=asin, initial_url=url, next_url=url, completed=False))
+        self.db.commit()
+        def read(asin, url, identity, timeout, **kwargs):
+            self.assertNotEqual(owner, get_ident())
+            gate.wait()
+            calls.append(url)
+            second = '?' in url
+            return [{'url': f'https://www.amazon.com.br/dp/{asin}?m={2 if second else 1}',
+                     'seller': asin, 'price': 29 if second else 19}], None if second else url+'?page=2', True
+        with patch('services.scrape_pagination.fetch_search_page', return_value=([], None, True)), patch(
+                'services.scrape_pagination.fetch_amazon_offer_page', side_effect=read):
+            progress = dict(collection_after=datetime.utcnow(), parallel_pages=True, seller_page_workers=2)
+            for price in (19, 29):
+                rows = discover_html_pages(self.db, self.identity, store, 5, progress)
+                self.assertEqual([r['price'] for r in rows], [price, price])
+                self.db.commit()
+                self.db.expunge_all()
+            self.assertEqual(discover_html_pages(self.db, self.identity, store, 5, progress), [])
+        self.assertEqual(len(set(calls)), 4)
+
     def test_indexed_engines_overlap_and_failed_engine_does_not_erase_other_results(self):
         from threading import Barrier
         from services.scrape_pagination import discover_indexed_pages
@@ -87,6 +141,51 @@ class PagedScrapingTests(unittest.TestCase):
             finally:
                 engine.dispose()
 
+    def test_known_product_and_discovery_in_a_new_store_overlap(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import Barrier
+        from models.product import CrawlerControl
+        gate = Barrier(2, timeout=5)
+        sku = self.identity.sku
+        collected, discoveries = [], []
+
+        def discover(db, identity, store, control, **kwargs):
+            discoveries.append(store['key'])
+            if store['key'] != 'friolar':
+                return []
+            gate.wait()
+            source = ProductSource(sku=sku, store='friolar', url='https://www.friolar.com.br/sensor/p')
+            db.add(source)
+            db.commit()
+            return [source]
+
+        def collect(db, identity, sources, *args, **kwargs):
+            stores = [source.store for source in sources]
+            if 'dufrio' in stores:
+                gate.wait()
+            collected.extend(stores)
+            return [], set(stores)
+
+        with TemporaryDirectory() as folder:
+            engine = create_engine('sqlite:///' + (Path(folder) / 'overlap.db').as_posix())
+            try:
+                Base.metadata.create_all(engine)
+                with sessionmaker(bind=engine)() as db, patch(
+                    'services.precise_extraction._collect_sources', side_effect=collect
+                ), patch('services.precise_extraction._discover_store', side_effect=discover), patch(
+                    'services.extraction_resources.effective_workers', return_value=4
+                ):
+                    db.add_all([KnownSku(sku=sku, description='Sensor de temperatura', brand='Brastemp'),
+                                CrawlerControl(precise_parallel_pages=True),
+                                ProductSource(sku=sku, store='dufrio', url='https://www.dufrio.com.br/sensor/p')])
+                    db.commit()
+                    run_precise_extraction(sku, db, stores=['dufrio', 'friolar'], collection_after=datetime.utcnow())
+                self.assertEqual(discoveries.count('friolar'), 1)
+                self.assertCountEqual(collected, ['dufrio', 'friolar'])
+            finally:
+                engine.dispose()
+
     def test_failed_http_page_is_not_fetched_again_during_same_job(self):
         from services.scrape_pagination import _advance
         from unittest.mock import Mock
@@ -119,6 +218,27 @@ class PagedScrapingTests(unittest.TestCase):
         self.assertTrue(fetch.call_args.kwargs["use_browser"])
         self.assertTrue(cursor.completed)
 
+    def test_signed_shopee_continuation_uses_one_navigation_and_public_parser_fallback(self):
+        from services.scrape_pagination import _advance
+        initial = search_url('shopee', self.identity.sku)
+        for parser_error in (False, True):
+            cursor = ScrapeCursor(sku=self.identity.sku, store='shopee', kind='search', key=initial,
+                                  next_url=initial+'&page=1', completed=False, last_status='OK_BROWSER')
+            reads = []
+            def fetch(url, diagnostics, use_browser=False):
+                reads.append(use_browser)
+                if parser_error and use_browser:
+                    diagnostics['status'] = 'PARSER_ERROR'
+                    return [], None, False
+                return [{'name':'Sensor W10531315'}], None, True
+            progress = {}
+            with patch('services.scrape_pagination.browser_available', return_value=True):
+                items = _advance(cursor, initial, fetch, progress)
+            self.assertEqual(reads, [True, False] if parser_error else [True])
+            self.assertEqual(progress['browser_attempts'], 1)
+            self.assertEqual(len(items), 1)
+            self.assertTrue(cursor.completed)
+
     def setUp(self):
         from tests.marketplace_fixture import isolate_marketplace_control
         isolate_marketplace_control(self)
@@ -129,6 +249,28 @@ class PagedScrapingTests(unittest.TestCase):
         self.session_factory = sessionmaker(bind=self.engine)
         self.db = self.session_factory()
         self.identity = ProductIdentity(sku="W10531315")
+
+    def test_shopee_drains_open_signed_search_before_switching_terms(self):
+        from types import SimpleNamespace
+        exact = 'W10531315'
+        alternate = 'Sensor W10531315'
+        identity = SimpleNamespace(sku=exact, search_terms=(alternate,))
+        active = search_url('shopee', alternate)
+        self.db.add(ScrapeCursor(sku=exact, store='shopee', kind='search', key=alternate,
+                                 initial_url=active, next_url=active + '&page=6', completed=False,
+                                 last_status='OK_BROWSER'))
+        self.db.commit()
+        candidate = {'name': 'Sensor W10531315', 'url': 'https://shopee.com.br/product/2/3'}
+        with (
+            patch('services.scrape_pagination.browser_available', return_value=True),
+            patch('services.scrape_pagination.fetch_search_page', return_value=([candidate], None, True)) as fetch,
+        ):
+            results = discover_html_pages(self.db, identity, {'key':'shopee'}, 5, {})
+        fetch.assert_called_once()
+        self.assertEqual(fetch.call_args.args[1], active + '&page=6')
+        self.assertTrue(fetch.call_args.kwargs['use_browser'])
+        self.assertEqual(len(results), 1)
+        self.assertIsNone(self.db.query(ScrapeCursor).filter_by(key=exact).one().last_attempted_at)
 
     def tearDown(self):
         self.db.close()
@@ -232,6 +374,27 @@ class PagedScrapingTests(unittest.TestCase):
         self.assertTrue(success)
         self.assertEqual(len(items), 55)
         self.assertEqual(next_url, "https://www.amazon.com.br/s?k=W10531315&page=2")
+
+    @patch("crawlers.paged_discovery._fetch_html")
+    def test_amazon_listing_distinguishes_payment_from_item_total(self, fetch_html):
+        url = 'https://www.amazon.com.br/s?k=W11509387'
+        card = """
+        <div data-component-type="s-search-result" data-asin="B0F2GL95CR">
+          <h2>Refil W11509387</h2>
+          <div class="s-price-instructions-style">
+            Em até 2x de <span class="a-price"><span class="a-offscreen">R$ 25,95</span></span>
+            {}
+          </div>
+        </div>
+        """
+        total = '<span class="a-price"><span class="a-price-whole">49,</span><span class="a-price-fraction">30</span></span>'
+        for markup, expected in ((total, 49.30), ('', None)):
+            fetch_html.return_value = BeautifulSoup(card.format(markup), 'lxml'), url
+            rows, _, ok = fetch_search_page('amazon', url)
+            self.assertTrue(ok)
+            self.assertEqual(rows[0].get('price'), expected)
+            if expected is not None:
+                self.assertEqual((rows[0]['installment_value'], rows[0]['installment_price']), (25.95, 51.90))
 
     @patch("crawlers.paged_discovery._fetch_html")
     def test_amazon_seller_page_keeps_sellers_and_follows_next(self, fetch_html):

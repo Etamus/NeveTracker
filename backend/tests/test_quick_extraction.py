@@ -8,6 +8,32 @@ from services.quick_extraction import run_quick_extraction, first_page
 
 
 class QuickExtractionTests(unittest.TestCase):
+    def test_slow_tail_releases_workers_after_two_stores_confirm_offers(self):
+        from threading import Event
+        from time import monotonic, sleep
+        from services.extraction_resources import remaining_request_time
+
+        stopped = Event()
+        def listing(store, sku):
+            if store['key'] == 'amazon':
+                try:
+                    while True:
+                        remaining_request_time()
+                        sleep(.01)
+                finally:
+                    stopped.set()
+            url = ('https://www.dufrio.com.br/sensor' if store['key'] == 'dufrio'
+                   else 'https://www.magazineluiza.com.br/sensor/p/123')
+            return [{**self.offer, 'url': url, 'store': store['label']}]
+        with patch('services.quick_extraction.first_page', side_effect=listing), patch(
+                'services.quick_extraction.settings', return_value={'quick_timeout_seconds': 4}):
+            start = monotonic()
+            result = run_quick_extraction('W10531315', self.db, stores=['dufrio','magalu','amazon'])
+            self.assertLess(monotonic()-start, 3)
+        self.assertTrue(stopped.wait(1))
+        self.assertEqual(result['fresh_count'], 2)
+        self.assertEqual([issue['store'] for issue in result['limitations']], ['amazon'])
+
     def setUp(self):
         self.engine=create_engine('sqlite://');Base.metadata.create_all(self.engine)
         self.db=Session(self.engine);self.addCleanup(self.engine.dispose);self.addCleanup(self.db.close)
@@ -165,6 +191,36 @@ class QuickExtractionTests(unittest.TestCase):
             self.assertEqual([issue['store'] for issue in result['limitations']], ['amazon'])
         finally:
             release.set()
+
+    def test_completed_before_budget_is_kept_even_if_previous_store_took_time_to_save(self):
+        from concurrent.futures import Future
+        from services.quick_extraction import _completed_stores
+        ready, slow = Future(), Future()
+        ready.set_result(([], 1))
+        with patch('services.quick_extraction.monotonic', return_value=3):
+            rows = dict(_completed_stores({ready: 'dufrio', slow: 'amazon'}, 2))
+        self.assertIs(rows['dufrio'], ready)
+        self.assertIsNone(rows['amazon'])
+
+    def test_unreadable_dufrio_listing_rechecks_one_pdp_and_validates_its_commercial_model(self):
+        from models.product import KnownSku, ProductSource
+        from services.quick_extraction import UnreadableListing
+        url = 'https://www.dufrio.com.br/compressor-emr80hlr-127v.html'
+        self.db.add(KnownSku(sku='W11647660', model='EMR80HLR', description='Compressor Embraco 127V'))
+        self.db.add(ProductSource(sku='W11647660', store='dufrio', url=url, seller='Dufrio', listing_price=2))
+        self.db.commit()
+        item = dict(name='Compressor Embraco EMR80HLR 127V', url=url, price=263.70, store='Dufrio')
+        with patch('services.quick_extraction.first_page', side_effect=UnreadableListing('Sem cards')), \
+             patch('crawlers.base.collect_http', return_value={'status':'OK','items':[item]}) as check:
+            data = run_quick_extraction('W11647660', self.db, stores=['dufrio'], persist=False)
+            self.assertEqual(data['results'][0]['current_price'], 263.70)
+            self.assertEqual(check.call_args.args[1].model, 'EMR80HLR')
+            item['name'] = 'Compressor Embraco EMR80HLR 220V'
+            self.assertEqual(run_quick_extraction('W11647660', self.db, stores=['dufrio'], persist=False)['fresh_count'], 0)
+        with patch('services.quick_extraction.first_page', side_effect=ValueError('HTTP 429')), \
+             patch('crawlers.base.collect_http') as check:
+            self.assertEqual(run_quick_extraction('W11647660', self.db, stores=['dufrio'], persist=False)['fresh_count'], 0)
+            check.assert_not_called()
 
     def test_quick_queue_does_not_wait_for_manual_access_or_switch_to_precise(self):
         from routes.products import process_extraction_queue_item

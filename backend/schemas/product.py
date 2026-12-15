@@ -109,6 +109,7 @@ class CrawlerControlRequest(BaseModel):
     discovery_stores_per_round: int = Field(default=3, ge=1, le=6)
     adaptive_parallelism: bool = True
     hardware_acceleration: bool = False
+    precise_parallel_pages: bool = False
     reuse_public_browser: bool = True
     browser_failure_cooldown_seconds: int = Field(default=30, ge=15, le=300)
 

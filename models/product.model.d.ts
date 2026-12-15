@@ -203,6 +203,7 @@ export interface CrawlerControlSettings {
   discovery_stores_per_round: number;
   adaptive_parallelism: boolean;
   hardware_acceleration: boolean;
+  precise_parallel_pages: boolean;
   reuse_public_browser: boolean;
   browser_failure_cooldown_seconds: number;
   updated_at?: string | null;

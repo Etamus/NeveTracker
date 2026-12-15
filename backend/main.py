@@ -56,6 +56,8 @@ def _ensure_sqlite_columns():
             connection.exec_driver_sql('ALTER TABLE crawler_control ADD COLUMN adaptive_parallelism BOOLEAN NOT NULL DEFAULT 1')
         if 'hardware_acceleration' not in control_columns:
             connection.exec_driver_sql('ALTER TABLE crawler_control ADD COLUMN hardware_acceleration BOOLEAN NOT NULL DEFAULT 0')
+        if 'precise_parallel_pages' not in control_columns:
+            connection.exec_driver_sql('ALTER TABLE crawler_control ADD COLUMN precise_parallel_pages BOOLEAN NOT NULL DEFAULT 0')
         if 'reuse_public_browser' not in control_columns:
             connection.exec_driver_sql('ALTER TABLE crawler_control ADD COLUMN reuse_public_browser BOOLEAN NOT NULL DEFAULT 1')
         if 'browser_failure_cooldown_seconds' not in control_columns:
@@ -263,6 +265,9 @@ def initialize_database():
         with engine.begin() as connection:
             connection.exec_driver_sql(
                 "ALTER TABLE crawler_control ADD COLUMN IF NOT EXISTS hardware_acceleration BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+            connection.exec_driver_sql(
+                "ALTER TABLE crawler_control ADD COLUMN IF NOT EXISTS precise_parallel_pages BOOLEAN NOT NULL DEFAULT FALSE"
             )
             for table, column in (('extraction_schedule', 'execution_filters_json'), ('crawler_control', 'priority_json'), ('extraction_job_items', 'plan_json')):
                 connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT')

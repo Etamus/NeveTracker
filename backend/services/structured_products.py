@@ -8,7 +8,7 @@ from urllib.parse import urljoin, urlparse
 
 import extruct
 from services.shipping_selection import shipping_sort_key
-from bs4 import BeautifulSoup
+from bs4.element import CData, NavigableString, Tag
 
 from services.product_resolver import normalize_text, resolve_candidate
 
@@ -94,13 +94,48 @@ def _compact(value):
     }
 
 
-def product_nodes(html, base_url=""):
+_HTML_RELATIONS = frozenset(
+    "alternate apple-touch-icon canonical dns-prefetch external icon license manifest next nofollow noopener "
+    "noreferrer preconnect prefetch preload prev search shortcut stylesheet".split()
+)
+
+
+def _may_contain_rdfa(tree):
+    # Keep Extruct's XML-aware parser for custom vocabularies, cross-syntax
+    # references and unfamiliar predicates. Ordinary navigation and Open Graph
+    # metadata alone cannot declare a schema.org product, offer or seller.
+    if tree.xpath("boolean(//*[@typeof or @vocab or @prefix or @about or @resource or @rev or @datatype or @inlist or @profile])"):
+        return True
+    if tree.xpath("boolean(//*[contains(name(), ':')] | //script[contains(@type,'rdf') or contains(@type,'turtle')])"):
+        return True
+    properties = tree.xpath("//@property")
+    if any(not token.startswith(("og:", "twitter:", "product:"))
+           for prop in properties for token in prop.split()):
+        return True
+    return any(token not in _HTML_RELATIONS for rel in tree.xpath("//@rel") for token in rel.lower().split())
+
+
+def _has_graph_identifier(value):
+    if isinstance(value, dict):
+        return "@id" in value or any(_has_graph_identifier(item) for item in value.values())
+    return isinstance(value, list) and any(_has_graph_identifier(item) for item in value)
+
+
+def product_nodes(html, base_url="", *, tree=None):
     """Extruct handles JSON-LD, microdata and RDFa; references stay local to this page."""
     try:
-        extracted = extruct.extract(
-            html, base_url=base_url or None,
-            syntaxes=["json-ld", "microdata", "rdfa"], uniform=True, errors="ignore",
-        )
+        syntaxes = ["json-ld", "microdata", "rdfa"]
+        document = html
+        if tree is not None and "xmlns:" not in html.lower() and not _may_contain_rdfa(tree):
+            document = tree
+            syntaxes = ["json-ld", "microdata"]
+        extracted = extruct.extract(document, base_url=base_url or None, syntaxes=syntaxes,
+                                    uniform=True, errors="ignore")
+        if document is tree and _has_graph_identifier(extracted):
+            # Even ordinary Open Graph fields may describe the same @id as
+            # the JSON-LD product. Keep those links and all original metadata.
+            extracted.update(extruct.extract(html, base_url=base_url or None, syntaxes=["rdfa"],
+                                             uniform=True, errors="ignore"))
     except (ValueError, TypeError, UnicodeError):
         return []
     nodes = []
@@ -147,7 +182,7 @@ def product_candidate(product):
         "name": party_name(product.get("name")),
         "brand": party_name(product.get("brand")),
         "url": product.get("url") or "",
-        "ean": product.get("gtin13") or product.get("gtin14") or product.get("gtin"),
+        "ean": next((product[key] for key in ("gtin13", "gtin14", "gtin12", "gtin8", "gtin") if product.get(key)), None),
         "mpn": product.get("mpn"),
         "model": party_name(product.get("model")),
         "structured_sku": product.get("sku"),
@@ -215,7 +250,7 @@ def offer_price(offer):
         price_type = str(specification.get("priceType") or "").rsplit("/", 1)[-1].lower()
         if (
             str(specification.get("priceCurrency") or "BRL").upper() != "BRL"
-            or price_type in {"strikethroughprice", "listprice", "msrp"}
+            or price_type in {"strikethroughprice", "listprice", "msrp", "installmentprice", "monthlypayment"}
             or specification.get("validForMemberTier")
         ):
             continue
@@ -248,19 +283,38 @@ def dufrio_cash_price(soup):
         return number(prices[0].get_text('', strip=True))
 
 
+PAYMENT_SCOPES = (
+    "main.view-product .hero-section__purchase .product-pricing", ".product-info-main", ".product__info-container", ".produto-principal",
+    "#centerCol", '[data-testid="product-detail"]', "main .product-info", ".product-form",
+)
+
+
 def payment_text(soup):
-    selectors = (
-        "main.view-product .hero-section__purchase .product-pricing", ".product-info-main", ".product__info-container", ".produto-principal",
-        "#centerCol", '[data-testid="product-detail"]', "main .product-info", ".product-form",
-    )
-    scope = next((node for selector in selectors if (node := soup.select_one(selector))), soup.body or soup)
-    clone = BeautifulSoup(str(scope), "html.parser")
-    for node in clone.select(
-        "script, style, nav, footer, .related, .upsells, .cross-sells, .recommendations, "
-        "[id*='recommend'], [class*='recommend'], [data-testid*='recommend']"
-    ):
-        node.decompose()
-    return clone.get_text(" ", strip=True)
+    buy_boxes = soup.select(".produto div.principal .acoes-produto", limit=2)
+    if len(buy_boxes) > 1:
+        return ""  # No selected variation can be inferred from the page as a whole.
+    scope = buy_boxes[0] if buy_boxes else next((node for selector in PAYMENT_SCOPES if (node := soup.select_one(selector))), soup.body or soup)
+    return payment_scope_text(scope)
+
+
+def payment_scope_text(scope):
+    # Skip complete recommendation subtrees. Other readers still need the
+    # original DOM, so never decompose nodes or serialize and reparse the page.
+    parts = []
+    stack = [scope]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Tag):
+            classes = node.get("class") or ()
+            if (node.name in {"script", "style", "nav", "footer"}
+                or any(c in {"related", "upsells", "cross-sells", "listagem-item"} or "recommend" in c for c in classes)
+                or "recommend" in (node.get("id") or "") or "recommend" in (node.get("data-testid") or "")):
+                continue
+            stack.extend(reversed(node.contents))
+        elif type(node) in (NavigableString, CData) and (value := node.strip()):
+            parts.append(value)
+    # Some price components render cents in a separate <sup> element.
+    return re.sub(r"(?<=\d)\s*,\s*(\d{2})\b", r",\1", " ".join(parts))
 
 
 def _days(value):

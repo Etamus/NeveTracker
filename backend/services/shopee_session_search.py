@@ -1,7 +1,7 @@
 """Discovery from search responses emitted by the signed-in Shopee page."""
 from urllib.parse import urlsplit, parse_qs, urlencode
 from services.shopee_public import money
-from services.shopee_dom import search_cards
+from services.shopee_dom import results_page
 
 
 def parse_search(payload):
@@ -43,6 +43,12 @@ def search(url, timeout=15, diagnostics=None):
     from services.marketplace_access import limited, record_limit
     from services.shopee_page_transport import read_page
     from services.marketplace_intervention import enabled,pending
+    query = parse_qs(urlsplit(url).query)
+    page_value = (query.get('page') or ['0'])[0]
+    if not page_value.isascii() or not page_value.isdecimal() or len(page_value)>9:
+        if diagnostics is not None:diagnostics.update(status='PARSER_ERROR',reason='Número de página inválido.')
+        return [],None,False
+    page = int(page_value)
     if not enabled('shopee'):
         if diagnostics is not None:diagnostics.update(status='DISABLED',reason='Uso da conta Shopee desativado.')
         return [],None,False
@@ -55,7 +61,7 @@ def search(url, timeout=15, diagnostics=None):
                 if diagnostics is not None:diagnostics.update(status='OK',reason=None)
                 params=parse_qs(urlsplit(url).query);params['page']=[str(int((params.get('page') or ['0'])[0])+1)]
                 return values,'https://shopee.com.br/search?'+urlencode(params,doseq=True) if more else None,True
-            if live_diagnostics.get('status')=='BROWSER_BUSY':
+            if live_diagnostics.get('status') in {'BROWSER_BUSY', 'BLOCKED', 'LOGIN_REQUIRED'}:
                 if diagnostics is not None:diagnostics.update(live_diagnostics)
                 return [],None,False
     blocked = limited('shopee')
@@ -68,14 +74,21 @@ def search(url, timeout=15, diagnostics=None):
         if diagnostics is not None:
             diagnostics.update(status=fetched['status'], reason=fetched.get('reason'))
         return [], None, False
-    keyword = (parse_qs(urlsplit(url).query).get('keyword') or [''])[0]
-    items, has_more, successful = {}, False, False
+    keyword = (query.get('keyword') or [''])[0]
+    items, has_more, successful, refused = {}, False, False, False
     for response in fetched.get('payloads', []):
-        if (parse_qs(urlsplit(response['url']).query).get('keyword') or [''])[0].casefold() != keyword.casefold():
+        params = parse_qs(urlsplit(response['url']).query)
+        if (params.get('keyword') or [''])[0].casefold() != keyword.casefold():
+            continue
+        offset = (params.get('newest') or params.get('offset') or ['0'])[0]
+        limit = (params.get('limit') or [''])[0]
+        if (not offset.isdecimal() or (limit and not limit.isdecimal()) or (page and not limit)
+                or int(offset) != page * int(limit or 0)):
             continue
         payload = response['data']
         if payload.get('error'):
             if payload['error'] == 90309999:
+                refused = True
                 record_limit('shopee')
             if diagnostics is not None:
                 diagnostics.update(status='BLOCKED' if payload['error']==90309999 else 'PARSER_ERROR', reason='A Shopee não liberou os resultados nesta sessão.')
@@ -85,7 +98,13 @@ def search(url, timeout=15, diagnostics=None):
         has_more = has_more or more
         for value in values:
             items[(value['shop_id'], value['item_id'])] = value
-    for value in search_cards(fetched.get('html', '')):
+    # A denied search can still render unrelated recommendations. Never mark
+    # its cursor complete because the page footer contains a product card.
+    if refused and not successful:
+        return [], None, False
+    cards, dom_more = results_page(fetched.get('html', ''),page)
+    has_more = has_more or (bool(cards) and dom_more)
+    for value in cards:
         # Visible cards may show a voucher/Pix final price. Keep their URLs
         # for PDP verification; only the structured response supplies prices.
         value['price'] = None

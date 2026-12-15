@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
+from functools import lru_cache
+from itertools import islice
 import math
 import re
 from services.seller_selection import seller_matches
 from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy import text, tuple_
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import tuple_
+from services.observation_writer import persist_observations as _persist_observations
 from threading import BoundedSemaphore, Condition, RLock
 from cachetools import TTLCache, cached
 from urllib.parse import urlparse
@@ -48,6 +50,10 @@ FAILED_SOURCE_RETRY_AFTER = timedelta(minutes=30)
 _external_cache = TTLCache(maxsize=1000, ttl=900)
 _external_condition = Condition(RLock())
 _sqlite_discovery_connections = BoundedSemaphore(4)
+# Public catalog workers reuse their own TLS connections between materials.
+# Account browsers and SQLite sessions never enter this pool.
+_catalog_workers = ThreadPoolExecutor(max_workers=8, thread_name_prefix='public-catalog')
+_external_workers = ThreadPoolExecutor(max_workers=4, thread_name_prefix='external-discovery')
 
 
 @contextmanager
@@ -73,6 +79,9 @@ def _shared_external_search(search, term, store_keys):
 
 
 def _source_due(source, collection_after, now):
+    if (source.validation_status == 'ok' and collection_after and source.last_attempted_at
+            and source.last_attempted_at >= collection_after):
+        return False
     from services.marketplace_intervention import suspension as pending,released_after
     if getattr(source,'store',None) in {'mercado_livre','shopee'}:
         if pending(source.store):return False
@@ -119,6 +128,13 @@ def _identity(db, sku):
         db.flush()
     products = db.query(Product).filter(Product.sku == sku).all()
     return identity_from_models(known, products), products
+
+
+@lru_cache(maxsize=4096)
+def _registered_title_match(identity, title, url):
+    # Only immutable matching inputs. Corrected material metadata, titles and
+    # variant URLs immediately form different keys, including during a resume.
+    return resolve_candidate(identity, {"name": title, "url": url})
 
 
 def _bootstrap_existing_sources(db, identity, products, selected_stores=None):
@@ -174,7 +190,7 @@ def _direct_candidates(store, identity, timeout, catalog_products=None, catalog_
                 catalog_products = catalog(store['key'], identity.sku, timeout, **({'supplemental_api': True} if supplemental_api else {}))
             if catalog_snapshots is not None:
                 catalog_snapshots[store['key']] = catalog_products
-            return catalog_offers(store['key'], identity.sku, catalog_products)
+            return catalog_offers(store['key'], identity.sku, catalog_products, identity=identity)
         except Exception as exc:print(f"[CATALOG][{store['key']}] {exc}")
     if store["key"] in {"amazon", "magalu", "mercado_livre"}:
         return []
@@ -251,6 +267,7 @@ def _external_candidates(identity, store_key, store_keys=None):
     seen = set()
     for term in tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:2]:
         for search in (search_bing_shopping, scrape_comparison_offers):
+            check_cancelled()
             try:
                 candidates = _shared_external_search(search, term, store_keys)
             except Exception as exc:
@@ -283,13 +300,13 @@ def _html_and_parallel_api(db, identity, store, control, progress, include_other
         return candidates + [item for item in extras if mg_parts_public.product_handle(item['url']) not in known], None
     if not include_other_sources or not native_catalog:
         return html(), None
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = submit_in_context(executor,
-            _direct_candidates, store, identity, control.request_timeout_seconds,
-            **({'supplemental_api': True} if store['key'] == 'midea' and getattr(control, 'api_with_scraping', True) else {}),
-            **({'catalog_products': catalog_products} if catalog_products is not None else {}),
-            **({'catalog_snapshots': catalog_snapshots} if native_catalog and catalog_snapshots is not None else {}),
-        )
+    future = submit_in_context(
+        _catalog_workers, _direct_candidates, store, identity, control.request_timeout_seconds,
+        **({'supplemental_api': True} if store['key'] == 'midea' and getattr(control, 'api_with_scraping', True) else {}),
+        **({'catalog_products': catalog_products} if catalog_products is not None else {}),
+        **({'catalog_snapshots': catalog_snapshots} if catalog_snapshots is not None else {}),
+    )
+    try:
         candidates = html()
         try:
             direct = future.result()
@@ -297,6 +314,8 @@ def _html_and_parallel_api(db, identity, store, control, progress, include_other
             print(f"[DISCOVERY][{store['key'].upper()}] API_ERROR: {exc}")
             direct = []
         return candidates, direct
+    finally:
+        future.cancel()
 
 
 def _discover_store(
@@ -304,6 +323,9 @@ def _discover_store(
     progress=None, include_other_sources=True, catalog_products=None, catalog_snapshots=None,
 ):
     check_cancelled()
+    if getattr(control, 'precise_parallel_pages', False):
+        progress = progress if progress is not None else {}
+        progress.update(parallel_pages=True, seller_page_workers=min(4, control.concurrent_requests_per_domain))
     known_source_ids = set(known_source_ids or ())
     saved = []
     seen = set()
@@ -331,7 +353,8 @@ def _discover_store(
             if has_price:
                 seen_with_price.add(identity_key)
             match = resolve_candidate(identity, candidate)
-            if match.accepted and candidate.get('discovery_source')=='storefront_public_catalog':
+            if (match.accepted and not (identity.name and identity.brand)
+                    and candidate.get('discovery_source')=='storefront_public_catalog'):
                 known=db.query(KnownSku).filter_by(sku=identity.sku).first()
                 if known:
                     if not known.description:known.description=candidate.get('name')
@@ -351,7 +374,7 @@ def _discover_store(
                 continue
             source = upsert_product_source(db, identity, store["key"], candidate, match)
             if source:
-                enqueue_seller_offer_page(db, identity, store["key"], candidate)
+                enqueue_seller_offer_page(db, identity, store["key"], candidate, match=match)
             if source and has_price:
                 source.listing_method = candidate_method
             if source and source.id not in saved_ids and (not retry_failed or source.id not in known_source_ids):
@@ -362,6 +385,19 @@ def _discover_store(
                     f"({match.confidence:.2f}, {candidate_method})"
                 )
 
+    if progress is not None and progress.get('parallel_pages'):
+        def save_page(items):
+            try:
+                save_candidates(items, "html_pages")
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+        progress['save_page'] = save_page
+    external_work = None
+    if include_other_sources and control.external_discovery_fallback and getattr(control, 'precise_parallel_pages', False):
+        external_work = submit_in_context(_external_workers, _external_candidates, identity, store['key'],
+                                          getattr(control, 'store_keys', None))
     html_candidates, parallel_direct = _html_and_parallel_api(
         db, identity, store, control, progress, include_other_sources, catalog_products, catalog_snapshots,
     )
@@ -402,7 +438,10 @@ def _discover_store(
         include_other_sources
         and control.external_discovery_fallback
     ):
-        save_candidates(_external_candidates(identity, store["key"], getattr(control, "store_keys", None)), "external_fallback")
+        db.commit()
+        candidates = (external_work.result() if external_work is not None else
+                      _external_candidates(identity, store["key"], getattr(control, "store_keys", None)))
+        save_candidates(candidates, "external_fallback")
     db.commit()
     if not saved:
         print(f"[DISCOVERY][{store['key'].upper()}] NOT_FOUND para {identity.sku}")
@@ -436,14 +475,85 @@ def _marketplace_product_results(grouped, identity, postal_code, control):
     shopee = groups.get("shopee", [])
     ml = groups.get("mercado_livre", [])
     def collect_shopee():
+        from services.shopee_public import item_ids
         account = enabled("shopee") and (browser_endpoint("shopee") or metadata_file("shopee").exists())
         collector = collect_account_product if account else collect_product_source
-        return {source.id: collect(source, collector) for source in shopee}
+        verified = {}
+        published = {}
+        results = {}
+        for source in shopee:
+            check_cancelled()
+            url = urlparse(source.url)
+            ids = item_ids(source.url)
+            key = (*ids, source.seller)
+            share = (all(ids) and not url.query and not url.fragment
+                     and ids == (source.shop_id, source.item_id))
+            if share and ids in published:
+                results[source.id] = {**published[ids], '_same_observation': True}
+                continue
+            if share and key in verified:
+                results[source.id] = {**verified[key], '_same_observation': True}
+                continue
+            result = collect(source, collector)
+            if account:
+                result = {**result, '_account_page_read': True}
+            results[source.id] = result
+            offers = result.get('items') or ([result['item']] if result.get('item') else [])
+            if not share or result.get('status') != 'OK' or len(offers) != 1:
+                continue
+            offer = offers[0]
+            actual_url = urlparse(offer.get('url') or '')
+            if item_ids(offer.get('url')) != ids or actual_url.query or actual_url.fragment:
+                continue
+            if offer.get('is_cached') or offer.get('_access_required') or offer.get('_logistics_error'):
+                continue
+            if postal_code and offer_available(offer) and (
+                    offer.get('destination_zip') != postal_code or offer.get('shipping_cost') is None
+                    or offer.get('delivery_max_days') is None):
+                continue
+            if getattr(control, 'precise_parallel_pages', False) and offer.get('_published_shop_id') == ids[0]:
+                published[ids] = result
+            if source.seller and (offer.get('seller') or offer.get('store')) == source.seller:
+                verified[key] = result
+        return results
 
     def collect_ml():
+        by_url = defaultdict(list)
+        for source in ml:
+            by_url[source.url].append(source)
+        def collect_url(entries):
+            if len(entries) == 1 or not getattr(control, 'precise_parallel_pages', False):
+                return {source.id: collect(source, collect_product_source) for source in entries}
+            from crawlers.mercado_livre_public import collect_public_product
+            from services.mercado_livre_browser import fetch_public_html
+            page = None
+            published = None
+            def read(source, identity, cep, timeout):
+                nonlocal page, published
+                if published is not None:
+                    return {**published, '_same_observation': True}
+                response = page if page is not None else fetch_public_html(source.url, timeout)
+                if response.get('status') == 'OK' and response.get('html'):
+                    page = response
+                result = collect_public_product(source, identity, cep, timeout, public_page=response)
+                offers = result.get('items') or []
+                if page is not None and result.get('status') == 'OK' and len(offers) == 1:
+                    item = offers[0]
+                    # Nordic publishes the actual listing and seller, independently of
+                    # the legacy source alias. Only reuse a confirmed destination.
+                    if (item.get('discovery_source') == 'mercado_livre_nordic'
+                            and item.get('seller') and item.get('item_id')
+                            and not item.get('is_cached') and not item.get('_logistics_error')
+                            and (not cep or not offer_available(item) or
+                                 (item.get('destination_zip') == cep and item.get('shipping_cost') is not None
+                                  and item.get('delivery_max_days') is not None))):
+                        published = result
+                return result
+            return {source.id: collect(source, read) for source in entries}
         with ThreadPoolExecutor(max_workers=max(1, min(len(ml), control.concurrent_requests_per_domain))) as pool:
-            jobs = {submit_in_context(pool, collect, source, collect_product_source): source.id for source in ml}
-            return {jobs[job]: job.result() for job in as_completed(jobs)}
+            groups = by_url.values() if getattr(control, 'precise_parallel_pages', False) else ([source] for source in ml)
+            jobs = [submit_in_context(pool, collect_url, entries) for entries in groups]
+            return {key: result for job in as_completed(jobs) for key, result in job.result().items()}
 
     if not ml:
         return collect_shopee()
@@ -461,7 +571,9 @@ def _marketplace_product_results(grouped, identity, postal_code, control):
 def _collect_sources(db, identity, sources, postal_code, control, progress=None, catalog_snapshots=None):
     check_cancelled()
     from services.marketplace_intervention import suspension as pending,defer_access
-    sources=[source for source in sources if not pending(source.store) and seller_matches(getattr(control,'sellers',{}),source,source.store,allow_unknown=True)]
+    from services.marketplace_intervention import access_read_batch
+    with access_read_batch():
+        sources=[source for source in sources if not pending(source.store) and seller_matches(getattr(control,'sellers',{}),source,source.store,allow_unknown=True)]
     if not sources:
         return [], set()
     grouped = defaultdict(list)
@@ -505,7 +617,7 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
         if isinstance(products, Exception):
             return products
         try:
-            return index_catalog_offers(store_key, identity.sku, products)
+            return index_catalog_offers(store_key, identity.sku, products, identity=identity)
         except Exception as exc:
             return exc
 
@@ -580,6 +692,12 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
             getattr(control, "playwright_product_fallback", False)
             and browser_available(source.url)
             and (results.get(source.id) or {}).get("status") in {"BLOCKED", "TIMEOUT", "PARSER_ERROR"}
+            # The generic Playwright fallback for Shopee calls the same
+            # account-page collector. Avoid a second identical navigation.
+            and not (
+                (results.get(source.id) or {}).get('_account_page_read')
+                and (not postal_code or getattr(control, 'playwright_shipping_fallback', False))
+            )
             and not (results.get(source.id) or {}).get("_retry_after")
         )]
         if browser_sources:
@@ -599,10 +717,14 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
             if store_key != 'mercado_livre':
                 record_browser_result(first.url, browser_status)
             if (
-                browser_status not in {"BLOCKED", "BROWSER_ERROR", "LOGIN_REQUIRED"} and not failed_block_recovery
+                browser_status not in {"BLOCKED", "BROWSER_ERROR", "LOGIN_REQUIRED", "ACCESS_REQUIRED",
+                                       "BROWSER_BUSY", "LOGIN_PENDING", "RETRY_LATER"} and not failed_block_recovery
                 or store_key == 'mercado_livre' and browser_status == 'BLOCKED' and browser_available(first.url)
             ):
-                workers = min(2, control.concurrent_requests_per_domain)
+                # Product recovery on Shopee shares one interactive account tab.
+                # A second worker otherwise waits for that same tab, returns
+                # BROWSER_BUSY, and defers an otherwise healthy queue.
+                workers = 1 if store_key == 'shopee' else min(2, control.concurrent_requests_per_domain)
                 with ThreadPoolExecutor(max_workers=max(1, workers)) as executor:
                     futures = {submit_in_context(executor,
                         collect_product_with_playwright, source, identity,
@@ -664,6 +786,8 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
                     if seller_source and seller_source.id != source.id:
                         mark_source_result(seller_source, 'OK')
                         seller_source.listing_method = "pdp_offers"
+                    if result.get('_same_observation'):
+                        continue
                     if item.get('_vtex_store'):
                         if item['url'] in seen_catalog_offers:
                             continue
@@ -794,7 +918,49 @@ def _collect_sources(db, identity, sources, postal_code, control, progress=None,
                         index, shipping = future.result()
                         if not shipping.get("_blocked_status"):
                             collected[index] = merge_offer_details(collected[index], shipping)
+    if grouped.get('mercado_livre'):
+        collected = _merge_marketplace_observations(collected)
     return collected, successful_stores
+
+
+def _merge_marketplace_observations(items):
+    """Resolve repeated seller observations in a batch before writing history."""
+    from services.shipping_selection import shipping_sort_key
+    from services.structured_products import LOGISTICS_FIELDS
+    from services.price_observations import FIELDS
+    commercial_fields = tuple(field for field in FIELDS if field not in LOGISTICS_FIELDS and field != 'discovery_source')
+
+    def evidence(row):
+        return (row.get('discovery_source') == 'mercado_livre_nordic', str(row.get('captured_at') or ''))
+
+    def delivery(row):
+        return shipping_sort_key(row.get('shipping_cost'), row.get('delivery_max_days'))
+
+    result = []
+    positions = {}
+    for item in items:
+        if item.get('source') != 'Mercado Livre' or item.get('is_cached'):
+            result.append(item)
+            continue
+        # Keep variant selectors, including URL fragments. Distinct commercial
+        # observations can legitimately arrive during the same collection.
+        key = (item.get('sku'), item.get('seller') or item.get('store'), item['url'], item.get('item_id'),
+               tuple(str(item.get(field)) for field in commercial_fields),
+               item.get('shipping_zip_code') or item.get('destination_zip'))
+        if key not in positions:
+            positions[key] = len(result)
+            result.append(item)
+            continue
+        pos = positions[key]
+        previous = result[pos]
+        winner = max((previous, item), key=evidence)
+        if offer_available(winner) and key[-1]:
+            quote = min((previous, item), key=delivery)
+            if quote is not winner and quote.get('shipping_cost') is not None:
+                winner = {**{k:v for k,v in winner.items() if k not in LOGISTICS_FIELDS},
+                          **{k:quote[k] for k in LOGISTICS_FIELDS if k in quote}}
+        result[pos] = winner
+    return result
 
 
 def _stores_requiring_discovery(stores, successful_stores, known_stores=None, attempted_stores=None):
@@ -812,7 +978,7 @@ def _stores_requiring_discovery(stores, successful_stores, known_stores=None, at
 
 def _discovery_batch(db, sku, stores, limit=MAX_DISCOVERY_STORES_PER_RUN):
     """Rotate stores between batches so one blocked marketplace cannot monopolize a job."""
-    if len(stores) <= 1:
+    if len(stores) <= limit:
         return stores[:limit]
     from sqlalchemy import func
     last_attempted = dict(db.query(ScrapeCursor.store, func.max(ScrapeCursor.last_attempted_at))
@@ -830,45 +996,6 @@ def _discovery_attempted_since(cursors, started_at):
         cursor.store for cursor in cursors
         if cursor.last_checked_at and (started_at is None or cursor.last_checked_at >= started_at)
     }
-
-
-def _persist_observations(db, items, save):
-    from services.extraction_resources import ExtractionCancelled, interruptible_sleep
-    sqlite = db.get_bind().dialect.name == 'sqlite'
-    for attempt in range(3):
-        changed = fresh = reused = 0
-        try:
-            check_cancelled()
-            if sqlite:
-                # A WAL snapshot inside a SAVEPOINT cannot always upgrade to a writer.
-                # Reserve the writer before reading prices, once all network I/O is done.
-                db.execute(text('BEGIN IMMEDIATE'))
-            for item in items:
-                check_cancelled()
-                try:
-                    with db.begin_nested():
-                        count = save(item, db)
-                except OperationalError:
-                    raise
-                except Exception as exc:
-                    print(f"[COLLECTION][PERSISTENCE] PARSER_ERROR: {exc}")
-                    continue
-                changed += count
-                if item.get('is_cached'):
-                    reused += 1
-                else:
-                    fresh += 1
-            db.commit()
-            return changed, fresh, reused
-        except ExtractionCancelled:
-            db.commit()  # Preserve observations already written before cancellation.
-            raise
-        except OperationalError as exc:
-            db.rollback()
-            code = getattr(exc.orig, 'sqlite_errorcode', 0) or 0
-            if not sqlite or code & 255 not in (5, 6) or attempt == 2:
-                raise
-            interruptible_sleep(0.1 * (attempt + 1))
 
 
 def run_precise_extraction(
@@ -891,7 +1018,7 @@ def run_precise_extraction(
         'request_timeout_seconds': 15, 'concurrent_requests_per_domain': 2,
         'external_discovery_fallback': True, 'playwright_product_fallback': True,
         'playwright_shipping_fallback': True, 'api_with_scraping': True,
-        'discovery_stores_per_round': 3,
+        'discovery_stores_per_round': 3, 'precise_parallel_pages': False,
     }.items()})
     if api_with_scraping is not None:
         control.api_with_scraping = api_with_scraping
@@ -900,7 +1027,7 @@ def run_precise_extraction(
         store for store in TARGET_STORES
         if (scope == "all" or store.get("scope") == scope) and (not stores or store['key'] in stores)
     ]
-    from services.marketplace_intervention import waiting_stores,suspension as pending
+    from services.marketplace_intervention import access_read_batch, waiting_stores, suspension as pending
     requested_keys={store['key'] for store in selected_stores}
     selected_stores=[store for store in selected_stores if not pending(store['key'])]
     selected_keys = {store["key"] for store in selected_stores}
@@ -944,10 +1071,12 @@ def run_precise_extraction(
         db.commit()
 
     current_terms = tuple(dict.fromkeys((identity.sku, *identity.search_terms)))[:3]
-    db.query(ScrapeCursor).filter(
-        ScrapeCursor.sku == sku, ScrapeCursor.store.in_(selected_keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS),
+    obsolete_searches = db.query(ScrapeCursor).filter(
+        ScrapeCursor.sku == sku, ScrapeCursor.store.in_(selected_keys),
         ScrapeCursor.kind == "search", ScrapeCursor.key.notin_(current_terms), ScrapeCursor.completed.is_not(True),
-    ).update({ScrapeCursor.completed: True}, synchronize_session=False)
+    )
+    for cursor in obsolete_searches:
+        cursor.completed = True
     db.commit()
 
     known_sources = active_sources(db, sku, selected_keys) if selected_keys else []
@@ -959,7 +1088,8 @@ def run_precise_extraction(
             continue
         title = getattr(source, "listing_name", None) or product_names.get(getattr(source, "product_id", None))
         if title:
-            match = resolve_candidate(identity, {"name": title, "url": source.url})
+            match = (_registered_title_match(identity, title, source.url) if control.precise_parallel_pages
+                     else resolve_candidate(identity, {"name": title, "url": source.url}))
             if not match.accepted and match.reason in {
                 BUNDLE_MISMATCH,
                 "Quantidade do kit diferente da unidade pesquisada",
@@ -969,18 +1099,117 @@ def run_precise_extraction(
     if invalid_sources:
         for source, reason in invalid_sources:
             mark_source_result(source, "INVALID_MATCH", reason)
-        db.commit()
     known_sources = [source for source in known_sources if getattr(source, "active", True)]
+    # A commit expires the ORM rows. Snapshot the planning keys while loaded;
+    # reading source.store again after collection cost one SELECT per source
+    # on every resume, even for hundreds of already-checked listings.
+    known_ids_by_store = defaultdict(set)
+    for source in known_sources:
+        known_ids_by_store[source.store].add(source.id)
+    known_source_ids = set().union(*known_ids_by_store.values())
     now = datetime.utcnow()
-    eligible_sources = [
-        source for source in known_sources
-        if _source_due(source, collection_after, now)
-    ]
-    known_batch = _source_batch(eligible_sources)
+    with access_read_batch():
+        eligible_sources = [source for source in known_sources if _source_due(source, collection_after, now)]
+    per_store = MAX_COLLECTION_PER_STORE
+    if control.precise_parallel_pages and eligible_sources:
+        # Keep capacity for newly discovered offers. A lone busy store may use
+        # idle positions without depriving another store of its first pass.
+        per_store = max(per_store, (MAX_COLLECTION_PER_RUN * 3 // 4) // len({s.store for s in eligible_sources}))
+    known_batch = _source_batch(eligible_sources, per_store=per_store)
+    if control.precise_parallel_pages:
+        # Keep the fair base allocation. Fill unused positions with aliases for
+        # a public page already in this batch; every seller still gets validated.
+        urls = {(source.store, source.url) for source in known_batch if source.store in {'mercado_livre', 'shopee'}}
+        ids = {source.id for source in known_batch}
+        if urls and len(ids) < MAX_COLLECTION_PER_RUN:
+            aliases = (source for source in eligible_sources if (source.store, source.url) in urls and source.id not in ids)
+            known_batch.extend(islice(aliases, MAX_COLLECTION_PER_RUN - len(ids)))
+    attempted_stores = {source.store for source in known_batch}
+    if invalid_sources:
+        db.commit()
     if progress:
         progress(f"{sku}: coletando {len(known_batch)} paginas de produto conhecidas")
-    collected, successful_stores = _collect_sources(db, identity, known_batch, postal_code, control, progress,
-                                                  catalog_snapshots=catalog_snapshots)
+    processed_count = fresh_count = reused_count = 0
+
+    def checkpoint(items):
+        nonlocal processed_count, fresh_count, reused_count
+        if not items:
+            return
+        # Discovery only fills missing descriptions and brands. For previously
+        # identified parts we can validate against the immutable run snapshot.
+        confirmed_identity = identity
+        if not (identity.name and identity.brand):
+            known = db.query(KnownSku).filter_by(sku=sku).one()
+            confirmed_identity = identity_from_models(known, ())
+        valid = []
+        for item in items:
+            check_cancelled()
+            if not seller_matches(sellers, item):
+                continue
+            if not _valid_offer(confirmed_identity, item):
+                print(f"[COLLECTION][VALIDATION] Oferta rejeitada para {sku}")
+                continue
+            item['sku'] = confirmed_identity.sku
+            if item.get('source') in {'Mercado Livre', 'Shopee'} and not item.get('is_cached'):
+                item['_observation_run_start'] = collection_after or execution_started
+            item['destination_zip'] = item.pop('shipping_zip_code', None) or item.get('destination_zip')
+            valid.append(item)
+        db.commit()
+        if valid:
+            changed, fresh, reused = _persist_observations(db, valid, _save_result)
+            processed_count += changed
+            fresh_count += fresh
+            reused_count += reused
+
+    control.store_keys = tuple(sorted(selected_keys))
+    bind = db.get_bind()
+    shared_db = str(bind.url) not in {"sqlite://", "sqlite:///:memory:"}
+    worker_sessions = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
+    def discover_one(store, session, store_progress, retry_failed, include_other_sources):
+        key = store['key']
+        return _discover_store(session, identity, store, control, known_source_ids=known_ids_by_store.get(key, set()),
+            retry_failed=retry_failed, progress=store_progress, include_other_sources=include_other_sources,
+            **({'catalog_products':catalog_snapshots[key]} if key in catalog_snapshots else {}),
+            **({'catalog_snapshots':catalog_snapshots} if key in {'consul','brastemp','midea','electrolux'} else {}))
+
+    def discover_worker(store, retry_failed, include_other_sources):
+        with _discovery_connection(bind), worker_sessions() as session:
+            found = discover_one(store, session, {"collection_after": collection_after}, retry_failed, include_other_sources)
+            return [source.id for source in found]
+
+    early_stores = []
+    discovery_width = control.discovery_stores_per_round
+    if control.precise_parallel_pages:
+        from services.extraction_resources import effective_workers
+        discovery_width = max(1, min(4, effective_workers('quote_workers')))
+        if shared_db and known_batch and identity.name and identity.brand and discovery_width > 1 and not resume:
+            missing = selected_keys - known_ids_by_store.keys()
+            if missing:
+                # A store with neither links nor cursors must run discovery
+                # regardless of how other stores' known PDPs turn out.
+                existing = db.query(ScrapeCursor.store).filter(ScrapeCursor.sku == sku,
+                    ScrapeCursor.store.in_(missing), ScrapeCursor.kind.in_(OPERATIONAL_KINDS)).distinct()
+                missing.difference_update(row.store for row in existing)
+                early_stores = [store for store in selected_stores if store['key'] in missing][:discovery_width - 1]
+
+    early_ids, early_done = set(), set()
+    with ExitStack() as stack:
+        early_work = {}
+        if early_stores:
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=len(early_stores)))
+            early_work = {submit_in_context(pool, discover_worker, store, False, True): store for store in early_stores}
+        collected, successful_stores = _collect_sources(db, identity, known_batch, postal_code, control, progress,
+                                                       catalog_snapshots=catalog_snapshots)
+        if identity.name and identity.brand:
+            checkpoint(collected)
+            collected = []
+        for future in as_completed(early_work):
+            key = early_work[future]['key']
+            try:
+                early_ids.update(future.result())
+                early_done.add(key)
+            except Exception as exc:
+                print(f"[DISCOVERY][{key.upper()}] PARSER_ERROR: {exc}")
     cursors = db.query(ScrapeCursor).filter(
         ScrapeCursor.sku == sku,
         ScrapeCursor.store.in_(selected_keys), ScrapeCursor.kind.in_(OPERATIONAL_KINDS),
@@ -995,18 +1224,26 @@ def run_precise_extraction(
     }
     stores_to_discover = _stores_requiring_discovery(
         selected_stores, successful_stores,
-        known_stores={source.store for source in known_sources},
-        attempted_stores={source.store for source in known_batch},
+        known_stores=set(known_ids_by_store),
+        attempted_stores=attempted_stores,
     )
+    if collection_after:
+        from services.scrape_pagination import REFRESH_AFTER
+        # A successful known PDP says nothing about newly listed sellers. Run
+        # normal discovery when a store has never been searched or its exact
+        # search expired. A fresh complete cursor retains its existing cadence.
+        exact_searches = {c.store: c for c in cursors if c.kind == 'search' and c.key == sku}
+        cursor_work_stores.update(store for store in successful_stores
+            if store not in exact_searches or (exact_searches[store].completed
+                and (exact_searches[store].updated_at or datetime.min) < now - REFRESH_AFTER))
     stores_to_discover = [
         store for store in selected_stores
-        if not pending(store['key']) and (store in stores_to_discover or store["key"] in cursor_work_stores)
+        if store['key'] not in early_done and not pending(store['key'])
+        and (store in stores_to_discover or store["key"] in cursor_work_stores)
     ]
 
-    new_sources = []
+    new_sources = db.query(ProductSource).filter(ProductSource.id.in_(early_ids)).all() if early_ids else []
     discovery_progress = {"collection_after": collection_after}
-    known_source_ids = {source.id for source in known_sources}
-    attempted_stores = {source.store for source in known_batch}
     attempted_discovery_stores = _discovery_attempted_since(cursors, collection_after)
     if collection_after:
         attempted_this_job = {
@@ -1018,51 +1255,44 @@ def run_precise_extraction(
             store for store in stores_to_discover
             if store["key"] not in attempted_this_job or store["key"] in cursor_work_stores
         ]
-    discovery_stores = _discovery_batch(db, sku, stores_to_discover, limit=control.discovery_stores_per_round)
+    discovery_stores = _discovery_batch(db, sku, stores_to_discover, limit=discovery_width-len(early_done))
     pending_stores = len(stores_to_discover) - len(discovery_stores)
-    known_ids_by_store = {
-        store["key"]: {source.id for source in known_sources if source.store == store["key"]}
-        for store in discovery_stores
-    }
-    def discover_one(store, session, store_progress):
-        store_known_ids = known_ids_by_store[store["key"]]
-        return _discover_store(
-            session, identity, store, discovery_control,
-            known_source_ids=store_known_ids,
-            retry_failed=store["key"] in attempted_stores and store["key"] not in successful_stores,
-            progress=store_progress,
-            include_other_sources=not resume or store["key"] not in attempted_discovery_stores,
-            **({'catalog_products':catalog_snapshots[store['key']]} if catalog_snapshots and store['key'] in catalog_snapshots else {}),
-            **({'catalog_snapshots':catalog_snapshots} if store['key'] in {'consul','brastemp','midea','electrolux'} else {}),
-        )
-
-    discovery_control = SimpleNamespace(
-        store_keys=tuple(sorted(selected_keys)),
-        api_with_scraping=control.api_with_scraping,
-        request_timeout_seconds=control.request_timeout_seconds,
-        external_discovery_fallback=getattr(control, "external_discovery_fallback", True),
-        sellers=sellers or {},
-    )
-    bind = db.get_bind()
+    def discovery_flags(store):
+        key = store["key"]
+        return key in attempted_stores and key not in successful_stores, not resume or key not in attempted_discovery_stores
     # In-memory SQLite fixtures share one connection; production uses isolated
     # sessions and short transactions, never one ORM session across threads.
-    parallel_discovery = len(discovery_stores) > 1 and str(bind.url) not in {"sqlite://", "sqlite:///:memory:"}
+    parallel_discovery = len(discovery_stores) > 1 and shared_db
+    remaining = MAX_COLLECTION_PER_RUN - len(known_batch)
+    stream_limit = MAX_COLLECTION_PER_STORE
+    if control.precise_parallel_pages and discovery_stores:
+        stream_limit = min(stream_limit, remaining // len(discovery_stores))
+    stream_stores = (parallel_discovery and identity.name and identity.brand and
+                     stream_limit > 0 and remaining >= len(discovery_stores) * stream_limit)
     if parallel_discovery:
         db.commit()
         if progress:
             progress(f"{sku}: buscando lojistas em " + ", ".join(store['label'] for store in discovery_stores))
-        worker_sessions = sessionmaker(bind=bind, autoflush=False, expire_on_commit=False)
-        def discover_worker(store):
-            with _discovery_connection(bind), worker_sessions() as worker_db:
-                return [source.id for source in discover_one(store, worker_db, {"collection_after": collection_after})]
         found_ids = set()
-        with ThreadPoolExecutor(max_workers=min(3, len(discovery_stores))) as executor:
-            futures = {submit_in_context(executor, discover_worker, store): store for store in discovery_stores}
+        with ThreadPoolExecutor(max_workers=min(discovery_width, len(discovery_stores))) as executor:
+            futures = {submit_in_context(executor, discover_worker, store, *discovery_flags(store)): store for store in discovery_stores}
             for future in as_completed(futures):
                 try:
-                    found_ids.update(future.result())
+                    ids = set(future.result()) - known_source_ids
                 except Exception as exc:
                     print(f"[DISCOVERY][{futures[future]['key'].upper()}] PARSER_ERROR: {exc}")
+                    continue
+                if ids and stream_stores and any(not task.done() for task in futures):
+                    # Capacity covers every store's entire allowance. Completion
+                    # order therefore cannot consume another store's turn.
+                    batch = db.query(ProductSource).filter(ProductSource.id.in_(ids)).order_by(ProductSource.id).limit(stream_limit).all()
+                    found_ids.update(ids - {source.id for source in batch})
+                    batch_items, _ = _collect_sources(db, identity, batch, postal_code, control, progress,
+                                                      catalog_snapshots=catalog_snapshots)
+                    checkpoint(batch_items)
+                    remaining -= len(batch)
+                else:
+                    found_ids.update(ids)
         db.expire_all()
         if found_ids:
             new_sources.extend(db.query(ProductSource).filter(ProductSource.id.in_(found_ids)).all())
@@ -1070,12 +1300,11 @@ def run_precise_extraction(
         if progress:
             progress(f"{sku}: buscando lojistas em {store['label']}")
         try:
-            new_sources.extend(discover_one(store, db, discovery_progress))
+            new_sources.extend(discover_one(store, db, discovery_progress, *discovery_flags(store)))
         except Exception as exc:
             db.rollback()
             print(f"[DISCOVERY][{store['key'].upper()}] PARSER_ERROR: {exc}")
     new_sources = [source for source in new_sources if source.id not in known_source_ids]
-    remaining = MAX_COLLECTION_PER_RUN - len(known_batch)
     if new_sources and remaining:
         if progress:
             progress(f"{sku}: conferindo {min(len(new_sources), remaining)} novas ofertas")
@@ -1085,25 +1314,8 @@ def run_precise_extraction(
         )
         collected.extend(new_items)
 
-    processed_count = 0
-    fresh_count = 0
-    reused_count = 0
-    if collected:
-        identity, _ = _identity(db, sku)
-    valid_items = []
-    for item in collected:
-        check_cancelled()
-        if not seller_matches(sellers,item):
-            continue
-        if not _valid_offer(identity, item):
-            print(f"[COLLECTION][VALIDATION] Oferta rejeitada para {sku}")
-            continue
-        item['sku']=identity.sku
-        item["destination_zip"] = item.pop("shipping_zip_code", None) or item.get("destination_zip")
-        valid_items.append(item)
+    checkpoint(collected)
     db.commit()
-    if valid_items:
-        processed_count, fresh_count, reused_count = _persist_observations(db, valid_items, _save_result)
     if progress:
         progress(f"{sku}: consolidando {fresh_count} ofertas verificadas")
     summary = {}
@@ -1123,10 +1335,9 @@ def run_precise_extraction(
     )
     summary["source_count"] = len(active_after)
     if collection_after:
-        pending_sources = sum(
-            _source_due(source, collection_after, datetime.utcnow())
-            for source in active_after if not pending(source.store)
-        )
+        now = datetime.utcnow()
+        with access_read_batch():
+            pending_sources = sum(_source_due(source, collection_after, now) for source in active_after)
         pending_pages = sum(cursor.completed is False for cursor in final_cursors)
         summary["pending_sources"] = pending_sources
         pending_stores=sum(not pending(store['key']) for store in stores_to_discover if store not in discovery_stores)

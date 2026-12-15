@@ -84,6 +84,24 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(client.get(path, params={**params, 'end':'2026-11-10', 'brand':'Brastemp', 'search':'Filtro'}).json(), ['Magazine Luiza'])
         self.assertEqual(client.get(path, params={'skus':'UNKNOWN'}).json(), [])
 
+    def test_paired_skus_are_scoped_to_their_store_in_report_and_export(self):
+        for source, sku, price in [('Magazine Luiza', 'A1', 100), ('Magazine Luiza', 'B2', 1),
+                                   ('Shopee', 'A1', 2), ('Shopee', 'B2', 125)]:
+            host = 'shopee.com.br' if source == 'Shopee' else 'www.magazineluiza.com.br'
+            self.observe('2026-11-10T12:00:00', sku=sku, source=source, price=price, url=f'https://{host}/produto/{sku}')
+        _, client = self.client()
+        params = dict(left='Magazine Luiza', right='Shopee', skus='A1,B2', left_sku='A1', right_sku='B2')
+        path = '/analysis/comparison'
+        result = client.get(path, params=params).json()
+        self.assertEqual(result['items'], [dict(left_sku='A1', right_sku='B2', left=100, right=125, difference=25)])
+        self.assertEqual([group['average'] for group in result['groups']], [100, 125])
+        workbook = load_workbook(BytesIO(client.get(path, params={**params, 'export':True}).content))
+        self.assertEqual(list(workbook['Por SKU'].values)[1], ('A1', 100, 'B2', 125, 25))
+        workbook.close()
+        self.assertEqual(client.get(path, params={**params, 'left_sku':'C3'}).status_code, 400)
+        empty = client.get(path, params={**params, 'end':'2026-11-01'}).json()
+        self.assertIsNone(empty['items'][0]['difference'])
+
     def test_all_history_includes_older_years_and_exports_same_period(self):
         self.observe('2024-01-01T12:00:00')
         self.observe('2026-11-17T12:00:00', price=120)
@@ -165,6 +183,15 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(self.db.query(OfferObservation).count(), 1)
         self.assertEqual(backfill_observations(self.db), 0)
 
+    def test_price_is_saved_when_store_omits_optional_catalog_fields(self):
+        item = {k:v for k,v in self.item.items() if k not in {'category','image_url'}}
+        for fields in ({}, {'price':101,'category':'Filtros','image_url':'https://example.test/filtro.jpg'}, {'price':102}):
+            _save_result({**item, **fields}, self.db)
+            self.db.commit()
+        self.assertEqual(self.db.query(OfferObservation).count(), 3)
+        product = self.db.query(Product).one()
+        self.assertEqual((product.category, product.image_url), ('Filtros', 'https://example.test/filtro.jpg'))
+
 
     def test_freight_and_stock_changes_are_immutable(self):
         self.observe('2026-11-01T12:00:00')
@@ -213,6 +240,23 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(backfill_observations(self.db), 1)
         self.assertEqual(backfill_observations(self.db), 0)
         self.assertEqual(self.db.query(OfferObservation).one().seller, 'Parceiro antigo')
+
+    def test_backfill_keeps_latest_observation_across_batch_boundaries(self):
+        stamp = datetime(2026, 10, 1)
+        item = self.item
+        product = Product(sku=item['sku'], name=item['name'], brand=item['brand'])
+        self.db.add(product)
+        self.db.flush()
+        for price in [100] * 500 + [125, 125]:
+            self.db.add(PriceHistory(product_id=product.id, price=price, store=item['store'],
+                source=item['source'], url=item['url'], timestamp=stamp, destination_zip=item['destination_zip']))
+        self.db.commit()
+
+        self.assertEqual(backfill_observations(self.db), 502)
+        self.assertEqual(backfill_observations(self.db), 0)
+        rows = self.db.query(OfferObservation).order_by(OfferObservation.legacy_price_id).all()
+        self.assertEqual([row.changed for row in rows[-3:]], [False, True, False])
+        self.assertTrue(all(row.observed_at == stamp and row.origin == 'legacy' for row in rows))
 
     def test_comparison_period_uses_observations_inside_brasilia_dates(self):
         self.observe('2026-11-01T02:59:59',price=50)

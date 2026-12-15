@@ -100,11 +100,15 @@ def parse_payload(payload, source, identity, shop=None, provenance='shopee_inter
         if item.get('currency') not in {None, 'BRL'}:
             return {'status': 'INVALID_MATCH', 'reason': 'Moeda do anúncio não é BRL', 'match': match}
         shop_data = shop or block.get('shop_detailed') or {}
+        reported_shop = shop_data.get('shopid') or shop_data.get('shop_id')
+        if reported_shop is not None and str(reported_shop) != shop_id:
+            shop_data = {}
         account = shop_data.get('account') or {}
         saved_seller = getattr(source, 'seller', None)
         if str(saved_seller or '').strip().lower() == 'shopee':
             saved_seller = None
-        seller = shop_data.get('name') or account.get('username') or saved_seller or f'Shopee Loja {shop_id}'
+        published_seller = shop_data.get('name') or account.get('username')
+        seller = published_seller or saved_seller or f'Shopee Loja {shop_id}'
         raw_price = item.get('price')
         product_price = block.get('product_price') or {}
         display_price = product_price.get('price')
@@ -139,6 +143,9 @@ def parse_payload(payload, source, identity, shop=None, provenance='shopee_inter
         total = round(count * installment, 2) if isinstance(count, int) and count > 0 and installment else None
         result = {**candidate, 'sku': identity.sku, 'category': identity.sku, 'brand': candidate['brand'] or identity.brand or 'Não informada',
                   'store': seller, 'seller': seller, 'source': 'Shopee', 'price': price, 'cash_price': price,
+                  '_published_shop_id': str(shop_id) if published_seller and
+                      str(item.get('shopid') or item.get('shop_id')) == shop_id and
+                      str(item.get('itemid') or item.get('item_id')) == item_id else None,
                   'installment_count': count, 'installment_value': installment, 'installment_price': total,
                   'payment_difference': round(max(0, total-price), 2) if total and price is not None else None,
                   'availability': 'out_of_stock' if unavailable else 'in_stock' if (item.get('stock') is not None and item['stock'] > 0) or any(model.get('has_stock') is True for model in models) else None,
@@ -202,28 +209,28 @@ def collect_browser(source, identity, timeout=15, postal_code=None):
             fetched = read_page(source.url, timeout, ('/api/v4/pdp/get_pc', '/api/v4/pdp/get_rw', '/api/v4/item/get'), postal_code=postal_code)
             if fetched.get('status') != 'OK':
                 return {'status': fetched['status'], 'reason': fetched.get('reason')}
-            access_refused=False
-            for response in fetched.get('payloads', []):
-                payload = response['data']
-                if payload.get('error') == 90309999:
-                    record_limit('shopee')
-                if payload.get('error')==90309999:access_refused=True
-                result = parse_payload(payload, source, identity, provenance='shopee_account_page')
-                if result['status'] == 'OK':
-                    if access_refused:result['item']['_access_required']=True
-                    if postal_code:
-                        from services.shopee_shipping import parse_shipping
-                        shop,item=item_ids(source.url)
-                        result['item'].update(parse_shipping(payload,shop,item,postal_code))
-                        if result['item'].get('delivery_max_days') is None:
-                            result['item']['_logistics_error']=fetched.get('postal_error') or 'A Shopee não confirmou entrega para este CEP.'
-                    return result
-            result=parse_public_html(fetched.get('html', ''), source, identity)
+            from services.shopee_shipping import verified_page_responses
+            from services.structured_products import shipping_sort_key
+            products, quotes, access_refused = verified_page_responses(
+                fetched, source, identity, [postal_code] if postal_code else [], 'shopee_account_page')
             if access_refused:
-                if result.get('status')=='OK':
-                    result['item']['_access_required']=True
-                    result['item']['_logistics_error']='A Shopee recusou a consulta do anúncio ou da entrega (erro 90309999).'
-                else:return {'status':'BLOCKED','reason':'A Shopee recusou a consulta deste anúncio (erro 90309999).'}
+                record_limit('shopee')
+            verified = products.get(postal_code) or products.get(None)
+            result = verified[1] if verified else parse_public_html(fetched.get('html', ''), source, identity)
+            if result.get('status') == 'OK':
+                item = result['item']
+                if access_refused:
+                    item['_access_required'] = True
+                    item['_logistics_error'] = 'A Shopee recusou uma consulta do anúncio ou da entrega (erro 90309999).'
+                if postal_code:
+                    options = quotes.get(postal_code, ())
+                    item.update(min(options, key=lambda row: shipping_sort_key(
+                        row['shipping_cost'], row.get('delivery_max_days')), default={}))
+                    if item.get('delivery_max_days') is None:
+                        item['_logistics_error'] = fetched.get('postal_error') or item.get('_logistics_error') or 'A Shopee não confirmou entrega para este CEP.'
+                return result
+            if access_refused:
+                return {'status':'BLOCKED','reason':'A Shopee recusou a consulta deste anúncio (erro 90309999).'}
             return result
         except Exception as exc:
             return {'status': 'BROWSER_ERROR', 'reason': str(exc)[:250]}

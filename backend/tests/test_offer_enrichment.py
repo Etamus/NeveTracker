@@ -32,6 +32,11 @@ class OfferEnrichmentTests(unittest.TestCase):
         self.assertEqual(details["installment_count"], 1)
         self.assertEqual(details["payment_difference"], 1.29)
 
+    def test_mention_of_pix_after_installment_value_is_not_a_cash_price(self):
+        details = _parse_payment_details("2x de R$ 25,95 ou Pix", 49.30)
+        self.assertEqual((details['cash_price'], details['installment_value'], details['installment_price']),
+                         (49.30, 25.95, 51.90))
+
     def test_jsonld_shipping(self):
         soup = BeautifulSoup(
             """

@@ -22,6 +22,17 @@ def money(amount):
 
 
 class MercadoLivrePublicTests(unittest.TestCase):
+    def test_stockout_identifies_the_listing_without_inheriting_an_old_seller(self):
+        html = '<h1>Refil original Consul W11199342</h1><p class="ui-pdp-unavailable">Sem estoque</p>'
+        url = 'https://produto.mercadolivre.com.br/MLB-123456789-refil-consul'
+        material = ProductIdentity(sku='W11199342', brand='Consul')
+        result = parse_product_html(html, url, self.source(url), material)
+        self.assertEqual(result['status'], 'OK')
+        item = result['item']
+        self.assertEqual((item['availability'], item['seller'], item['price'], item['item_id']),
+                         ('out_of_stock', 'Não informado', None, 'MLB123456789'))
+        self.assertNotEqual(parse_product_html(html, CATALOG, self.source(), material)['status'], 'OK')
+
     def setUp(self):
         from tests.marketplace_fixture import isolate_marketplace_control
         isolate_marketplace_control(self)
@@ -108,6 +119,16 @@ class MercadoLivrePublicTests(unittest.TestCase):
         for item_id, seller, price in [('MLB111', 'MB PARTS', 88.64), ('MLB222', 'MGPARTS', 93.09)]:
             html += f'<li class="ui-pdp-buy-box-offers__offer-list-item"><input class="andes-radio__input" value="{item_id}"><div class="ui-pdp-price__second-line">{money(price)}</div>Vendido por Loja oficial {seller}</li>'
         result = parse_product_html(html + '</body></html>', CATALOG, self.source(), ProductIdentity(sku='W11199342'))
+        self.assertEqual({item['seller']: item['price'] for item in result['items']}, {'MB PARTS': 88.64, 'MGPARTS': 93.09})
+
+    def test_offer_picker_before_primary_price_does_not_leak_its_price(self):
+        html = f'''<h1>Refil original W11199342</h1>
+            <li class="ui-pdp-buy-box-offers__offer-list-item"><input class="andes-radio__input" value="MLB222">
+            <div class="ui-pdp-price__second-line">{money(93.09)}</div>Vendido por MGPARTS</li>
+            <div class="ui-pdp-price__second-line">{money(88.64)}</div>
+            <form class="ui-pdp-buybox"><a class="ui-pdp-seller-summary__link">MB PARTS</a>
+            <input name="item_id" value="MLB111"></form>'''
+        result = parse_product_html(html, CATALOG, self.source(), ProductIdentity(sku='W11199342'))
         self.assertEqual({item['seller']: item['price'] for item in result['items']}, {'MB PARTS': 88.64, 'MGPARTS': 93.09})
 
     def test_hidden_variant_quantity_does_not_turn_two_refills_into_one_unit_quote(self):

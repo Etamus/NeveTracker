@@ -30,6 +30,33 @@ class DatabaseTransferTests(unittest.TestCase):
     def export(self):
         filename=self.path/'download.db';snapshot(self.source,filename);return filename
 
+    def test_native_download_ticket_is_admin_only_single_use_and_streamed_through_lan(self):
+        import httpx
+        from unittest.mock import patch
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from lan_server import create_lan_app
+        from routes import database_transfer
+        from services.auth_service import require_developer
+
+        backend = FastAPI()
+        backend.include_router(database_transfer.database_transfer_router, prefix='/products/database')
+        static = self.path / 'dist'
+        static.mkdir()
+        path = '/api/products/database/backup'
+        app = create_lan_app(static, 'http://internal-api', transport=httpx.ASGITransport(app=backend))
+        with patch.object(database_transfer, 'engine', self.source), TestClient(app) as client:
+            self.assertEqual(client.post(path + '/ticket').status_code, 401)
+            backend.dependency_overrides[require_developer] = lambda: object()
+            ticket = client.post(path + '/ticket').json()['ticket']
+            url = path + '/download/' + ticket
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn('attachment', response.headers['content-disposition'])
+            self.assertEqual(int(response.headers['content-length']), len(response.content))
+            self.assertTrue(response.content.startswith(b'SQLite format 3\x00'))
+            self.assertEqual(client.get(url).status_code, 404)
+
     def test_round_trip_restores_all_data_and_keeps_safety_copy(self):
         result=restore(self.target,self.export(),self.path/'backups')
         self.assertEqual(result['tables']['price_history'],1)
@@ -72,6 +99,14 @@ class DatabaseTransferTests(unittest.TestCase):
         file=self.export()
         with closing(sqlite3.connect(file)) as db:db.execute('DROP TABLE offer_observations');db.commit()
         with self.assertRaises(HTTPException):restore(self.target,file,self.path/'backups')
+
+    def test_legacy_backup_without_a_quote_archive_remains_compatible(self):
+        filename = self.export()
+        with closing(sqlite3.connect(filename)) as db:
+            db.execute('DROP TABLE lead_time_quote_archive')
+            db.commit()
+        result = restore(self.target, filename, self.path / 'backups')
+        self.assertEqual(result['tables']['price_history'], 1)
 
     def test_legacy_backup_restores_acceleration_disabled(self):
         from models.product import CrawlerControl

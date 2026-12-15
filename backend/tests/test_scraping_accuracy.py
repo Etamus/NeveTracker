@@ -30,6 +30,14 @@ from services.analytics_export import _excel_datetime
 
 
 class ScrapingAccuracyTests(unittest.TestCase):
+    def test_consul_filter_bundles_have_a_different_quantity(self):
+        unit = ProductIdentity(sku="W11199342", model="W11199342", name="Refil para purificador W11199342")
+        for quantity in (2, 3):
+            sku = f"CJ_W11199342_{quantity}"
+            candidate = {"name": f"Combo {quantity} Filtros para Purificador Consul - {sku}", "structured_sku": sku}
+            self.assertFalse(resolve_candidate(unit, candidate).accepted)
+            self.assertTrue(resolve_candidate(ProductIdentity(sku=sku, model=sku), candidate).accepted)
+
     def test_full_appliance_sku_needs_code_or_unambiguous_voltage(self):
         from services.product_resolver import ProductIdentity, resolve_candidate
         identity = ProductIdentity(sku='BWJ14A9BNA', model='BWJ14A9')
@@ -64,6 +72,64 @@ class ScrapingAccuracyTests(unittest.TestCase):
     def product(self, **changes):
         return {"@type": "Product", "name": "Sensor W10531315", "sku": "W10531315",
                 "offers": {"@type": "Offer", "price": 20, "seller": {"name": "Seller A"}}, **changes}
+
+    def test_rdfa_dispatch_preserves_other_syntaxes_and_unknown_predicates(self):
+        from services.structured_products import _may_contain_rdfa, product_nodes
+        html = self.json_html(self.product(), '<meta property="og:title" content="Sensor"><link rel="canonical" href="/p">')
+        response = HtmlResponse(url=self.source.url, body=html.encode(), encoding="utf-8")
+        tree = response.selector.root
+        self.assertFalse(_may_contain_rdfa(tree))
+        self.assertEqual(product_nodes(html, self.source.url, tree=tree), product_nodes(html, self.source.url))
+        html = self.json_html(self.product(**{"@id": self.source.url}), '<meta property="og:title" content="Sensor">')
+        tree = HtmlResponse(url=self.source.url, body=html.encode(), encoding="utf-8").selector.root
+        self.assertEqual(product_nodes(html, self.source.url, tree=tree), product_nodes(html, self.source.url))
+        for markup in ('<a property="og:title rdf:type">', '<link rel="rdf:type">', '<div about="#seller">'):
+            tree = HtmlResponse(url=self.source.url, body=markup.encode(), encoding="utf-8").selector.root
+            self.assertTrue(_may_contain_rdfa(tree))
+
+    def test_amazon_product_brand_from_buy_box(self):
+        self.source.store = 'amazon'
+        self.source.brand = 'Amazon'
+        for byline in ('Visite a loja Brastemp', 'Marca: Brastemp'):
+            html = self.json_html(self.product(), f'<a id="bylineInfo">{byline}</a>')
+            self.assertEqual(self.parse(html)['item']['brand'], 'Brastemp')
+
+    def test_amazon_price_does_not_use_installments_or_recommended_offers(self):
+        self.source.store = 'amazon'
+        self.source.url = 'https://www.amazon.com.br/dp/B0F2GL95CR'
+        self.identity = ProductIdentity(sku='W11509387')
+        total = '<span class="a-price apex-pricetopay-value"><span class="a-offscreen">R$ 49,30</span></span>'
+        html = """
+        <h1 id="productTitle">Refil W11509387</h1>
+        <div id="corePrice_feature_div">
+          <span>Em até 2x de </span><span class="a-price"><span class="a-offscreen">R$ 25,95</span></span>
+          <span class="a-price a-text-price"><span class="a-offscreen">R$ 51,90</span></span>
+          {}
+        </div>
+        <div id="installmentCalculatorCentral_feature_div">2x de R$ 25,95 sem juros</div>
+        <section class="recommendations"><span class="a-price"><span class="a-offscreen">R$ 4,79</span></span></section>
+        """
+        item = self.parse(html.format(total))['item']
+        self.assertEqual((item['price'], item['cash_price'], item['installment_count'],
+                          item['installment_value'], item['installment_price'], item['payment_difference']),
+                         (49.30, 49.30, 2, 25.95, 51.90, 2.60))
+        self.assertEqual(self.parse(html.format(''))['status'], 'PARSER_ERROR')
+        item = self.parse(html.format('') + '<div id="outOfStock">Não disponível.</div>')['item']
+        self.assertEqual((item['price'], item['availability']), (None, 'out_of_stock'))
+
+    def test_price_specifications_exclude_explicit_monthly_payments(self):
+        from services.structured_products import offer_price
+        monthly = {'price': '25.95', 'priceType': 'https://schema.org/InstallmentPrice'}
+        self.assertIsNone(offer_price({'priceSpecification': [monthly]}))
+        self.assertEqual(offer_price({'priceSpecification': [monthly, {'price': '49.30'}]}), 49.30)
+
+    def test_retailer_name_does_not_overwrite_registered_brand(self):
+        self.source.store = "refrigeracao_mota"
+        self.source.brand = "Refrigeração Mota"
+        html = self.json_html(self.product())
+        self.assertEqual(self.parse(html)["item"]["brand"], "Não informado")
+        self.identity = ProductIdentity(sku="W10531315", brand="Brastemp")
+        self.assertEqual(self.parse(html)["item"]["brand"], "Brastemp")
 
     def test_recommended_product_before_actual_product_is_ignored(self):
         html = self.json_html([
@@ -118,6 +184,19 @@ class ScrapingAccuracyTests(unittest.TestCase):
         self.assertEqual(result["status"], "OK")
         self.assertEqual(result["item"]["price"], 22.90)
 
+    def test_manufacturer_listing_does_not_assign_page_terms_or_a_seller_to_a_card(self):
+        self.source.store, self.source.url = 'consul', 'https://www.consul.com.br/lista'
+        item_url = 'https://www.consul.com.br/sensor-w10531315/p'
+        product = self.product(url=item_url, offers={'@type':'Offer','price':29,'priceCurrency':'BRL'})
+        html = self.json_html({'@type':'ItemList','itemListElement':[{'@type':'ListItem','item':product}]},
+                              '<p>10x de R$ 4,00</p><div data-testid="shipping">Entregue por Outra loja</div>')
+        item = self.parse(html)['item']
+        self.assertEqual((item['price'], item['url'], item['seller']), (29, item_url, 'Não informado'))
+        self.assertTrue(item['_seller_unknown'])
+        self.assertNotIn('_page_context', item)
+        self.assertNotIn('installment_price', item)
+        self.assertNotIn('fulfilled_by', item)
+
     def test_structured_sku_can_confirm_a_title_without_code(self):
         result = self.parse(self.json_html(self.product(name="Sensor original de temperatura")))
         self.assertEqual(result["status"], "OK")
@@ -155,6 +234,27 @@ class ScrapingAccuracyTests(unittest.TestCase):
                               '<div class="recommendations">10x de R$ 80,00</div>')
         item = self.parse(html)["item"]
         self.assertEqual((item["installment_count"], item["installment_price"]), (2, 22))
+
+    def test_loja_integrada_does_not_advertise_a_related_items_installments(self):
+        body = '''<div class="produto"><div class="principal"><div class="acoes-produto">
+        R$ 16,23 ou R$ 15,42 via Pix</div></div><div class="listagem-item">4x de R$ 23,63</div></div>'''
+        item = self.parse(self.json_html(self.product(), body))['item']
+        self.assertNotIn('installment_price', item)
+
+    def test_dufrio_visible_buy_box_can_confirm_an_expired_structured_offer(self):
+        self.source.seller = "Dufrio"
+        offer = {"price": 300, "priceCurrency": "BRL", "priceValidUntil": "2000-01-01",
+                 "url": self.source.url, "seller": {"name": "Dufrio"}}
+        body = '''<main class="view-product"><h1>Sensor W10531315</h1><div class="hero-section__purchase">
+          <div class="product-pricing"><p class="product-pricing__cash-price">R$ 263<sup>,70</sup></p>
+          em 5x de R$ 58<sup>,60</sup></div><button class="purchase-actions__buy-button">Comprar</button></div></main>'''
+        product = self.product(offers=offer, gtin14="07908372500476")
+        item = self.parse(self.json_html(product, body))["item"]
+        self.assertEqual((item["price"], item["installment_price"], item["ean"]), (263.70, 293, "07908372500476"))
+        for modified in (body.replace("<button ", "<button disabled "), body.replace("Sensor W10531315", "Bomba W99999999")):
+            self.assertNotEqual(self.parse(self.json_html(product, modified))["status"], "OK")
+        offer["validForMemberTier"] = "club"
+        self.assertNotEqual(self.parse(self.json_html(product, body))["status"], "OK")
 
     def test_shipping_stays_with_requested_seller(self):
         soup = BeautifulSoup(self.json_html(self.product(offers=[
@@ -458,6 +558,26 @@ class ScrapingAccuracyTests(unittest.TestCase):
                                   playwright_product_fallback=True, playwright_shipping_fallback=True)
         _collect_sources(Mock(), self.identity, [self.source], None, control)
         browser.assert_not_called()
+
+    def test_failed_shopee_account_pdp_does_not_repeat_the_same_browser_navigation(self):
+        self.source.id = 1
+        self.source.store = 'shopee'
+        self.source.url = 'https://shopee.com.br/product/1/2'
+        control = SimpleNamespace(concurrent_requests_per_domain=1, request_timeout_seconds=5,
+                                  playwright_product_fallback=True, playwright_shipping_fallback=True)
+        with (
+            patch('services.marketplace_intervention.enabled', return_value=True),
+            patch('services.marketplace_intervention.suspension', return_value=None),
+            patch('services.marketplace_session.browser_endpoint', return_value=True),
+            patch('services.precise_extraction.browser_available', return_value=True),
+            patch('services.shopee_public.collect_account_product',
+                  return_value={'status': 'PARSER_ERROR', 'reason': 'Resposta sem preço verificável'}) as account,
+            patch('services.precise_extraction.collect_product_with_playwright') as browser,
+        ):
+            items, stores = _collect_sources(Mock(), self.identity, [self.source], '01001000', control)
+        account.assert_called_once()
+        browser.assert_not_called()
+        self.assertEqual((items, stores), ([], set()))
 
     @patch("services.external_market_providers.run_external_market_provider")
     @patch("services.precise_extraction.scrape_comparison_offers", return_value=[])

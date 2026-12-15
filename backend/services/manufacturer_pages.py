@@ -1,7 +1,7 @@
 """Read only the selected product from public manufacturer page hydration."""
 import json
 from threading import Condition, RLock
-from cachetools import TTLCache, cached
+from cachetools import TTLCache
 from bs4 import BeautifulSoup
 from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
 from xml.etree import ElementTree
@@ -10,11 +10,33 @@ from services.product_resolver import appliance_variant, resolve_candidate, norm
 MANUFACTURER_STORES = {'electrolux', 'midea', 'consul', 'brastemp'}
 _sitemap_cache = TTLCache(maxsize=8, ttl=3600)
 _sitemap_condition = Condition(RLock())
+_sitemap_reading = set()
 _searchable_paths = {}
 
 
-@cached(_sitemap_cache, condition=_sitemap_condition)
 def manufacturer_sitemap(store, timeout=12):
+    from services.extraction_resources import remaining_request_time
+    with _sitemap_condition:
+        while store in _sitemap_reading:
+            remaining = remaining_request_time()
+            _sitemap_condition.wait(min(0.1, remaining) if remaining is not None else 0.1)
+        remaining_request_time()
+        if store in _sitemap_cache:
+            return _sitemap_cache[store]
+        _sitemap_reading.add(store)
+    try:
+        urls = _download_sitemap(store, timeout)
+        with _sitemap_condition:
+            _sitemap_cache[store] = urls
+        return urls
+    finally:
+        with _sitemap_condition:
+            _sitemap_reading.discard(store)
+            _sitemap_condition.notify_all()
+
+
+def _download_sitemap(store, timeout):
+    from services.extraction_resources import remaining_request_time, request_slot
     if store == 'dufrio':
         from services.http_client import create_resilient_session
         with create_resilient_session() as session, session.get(
@@ -36,7 +58,9 @@ def manufacturer_sitemap(store, timeout=12):
             if url in visited:
                 continue
             visited.add(url)
-            response = session.get(url, timeout=(5, timeout))
+            with request_slot(store):
+                budget = min(timeout, remaining_request_time() or timeout)
+                response = session.get(url, timeout=(min(5, budget), budget))
             response.raise_for_status()
             soup = BeautifulSoup(response.content, 'xml')
             if soup.find('sitemapindex'):

@@ -37,12 +37,6 @@ STORE_PROFILES = {
     "amazon": {
         **DEFAULT_PROFILE,
         "title": ("#productTitle::text", *DEFAULT_PROFILE["title"]),
-        "price": (
-            "#corePrice_feature_div .a-offscreen::text",
-            "#corePriceDisplay_desktop_feature_div .a-offscreen::text",
-            "#apex_desktop .a-price .a-offscreen::text",
-            *DEFAULT_PROFILE["price"],
-        ),
         "seller": ("#sellerProfileTriggerId::text", "#merchant-info a::text"),
     },
     "magalu": DEFAULT_PROFILE,

@@ -10,6 +10,52 @@ class ShopeeSessionSearchTests(unittest.TestCase):
         from tests.marketplace_fixture import isolate_marketplace_control
         isolate_marketplace_control(self)
 
+    def test_delayed_next_page_waits_for_its_cards_and_clicks_only_once(self):
+        from services.shopee_live_search import search_tab
+        url = 'https://shopee.com.br/search?keyword=W10531315'
+        first = {'url':url, 'current':'1', 'rows':[{'item_data':{'shopid':1,'itemid':1}}]}
+        old_cards = {**first, 'current':'2'}
+        second = {**old_cards, 'next_enabled':True, 'rows':[{'item_data':{'shopid':2,'itemid':3}}]}
+        page = MagicMock()
+        with patch('services.shopee_live_search.read_state',side_effect=[first, first, first, old_cards, *[second]*7]), patch('services.shopee_live_search.time.sleep'):
+            result = search_tab(page,url+'&page=1',5)
+        self.assertEqual(result['rows'],second['rows'])
+        self.assertTrue(result['more'])
+        self.assertEqual(sum('.click()' in c.kwargs.get('expression','') for c in page.call.call_args_list),1)
+
+    def test_challenge_during_pagination_preserves_the_pending_page(self):
+        from services.shopee_live_search import search_tab
+        url = 'https://shopee.com.br/search?keyword=W10531315'
+        first = {'url':url,'current':'1','rows':[{'item_data':{'shopid':1,'itemid':1}}]}
+        with patch('services.shopee_live_search.read_state',side_effect=[first,first,{'blocked':True}]):
+            result = search_tab(MagicMock(),url+'&page=1',5)
+        self.assertTrue(result['blocked'])
+
+    def test_lazy_cards_belong_only_to_the_displayed_page(self):
+        from playwright.sync_api import sync_playwright
+        from services.shopee_live_search import STATE_SCRIPT
+        import json
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.set_content('<ul class="shopee-search-item-result"></ul>')
+                page.evaluate("""() => {
+                    const product = id => ({item_basic:{itemid:id,shopid:42,name:'Sensor '+id}});
+                    const previousPage = {memoizedProps:{items:[product(8888)]}};
+                    for(let id=1;id<=60;id++){
+                        const card=document.createElement('li');
+                        card.className='shopee-search-item-result__item';
+                        card.__reactFiber$test={memoizedProps:{children:product(id)},return:previousPage};
+                        document.querySelector('ul').appendChild(card);
+                    }
+                }""")
+                result = json.loads(page.evaluate(STATE_SCRIPT))
+                self.assertTrue(result['cards_complete'])
+                self.assertEqual({r['item_basic']['itemid'] for r in result['rows']},set(range(1,61)))
+            finally:
+                browser.close()
+
     def test_modern_search_does_not_publish_account_voucher_price(self):
         rows, more = parse_search({'items': [{'item_basic': None,
             'item_card_displayed_asset': {'name': 'Geladeira BRM46MB'},

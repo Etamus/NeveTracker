@@ -147,6 +147,7 @@ const defaultCrawlerControl: CrawlerControlSettings = {
   discovery_stores_per_round: 3,
   adaptive_parallelism: true,
   hardware_acceleration: false,
+  precise_parallel_pages: false,
   reuse_public_browser: true,
   browser_failure_cooldown_seconds: 30,
 };
@@ -373,6 +374,8 @@ export const HeroSection = () => {
   const [authLoading, setAuthLoading] = useState(false);
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const currentUserRole = resolvedUserRole(currentUser);
+  const canManageAdvancedExtraction = hasFullAccess(currentUserRole);
   const [recoveryAdmin, setRecoveryAdmin] = useState(false);
   const extractionJobStorageKey = `${EXTRACTION_JOB_STORAGE_KEY}:${currentUser?.id ?? "guest"}`;
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
@@ -744,6 +747,7 @@ export const HeroSection = () => {
       const data = await response.json().catch(() => null);
       if (!response.ok || !data?.default_mode) throw new Error(apiErrorMessage(data, "Não foi possível aplicar as definições."));
       if (settings.hardware_acceleration && !data.hardware_acceleration) throw new Error("O servidor não confirmou a aceleração.");
+      if (settings.precise_parallel_pages && !data.precise_parallel_pages) throw new Error("Reinicie o backend para habilitar a descoberta paralela.");
       return { ...defaultCrawlerControl, ...data };
     });
   };
@@ -774,6 +778,7 @@ export const HeroSection = () => {
     void fetch(`${getApiBaseUrl()}/products/extraction-clusters`, { headers: authorizedHeaders() })
       .then(response => response.ok ? response.json() : null)
       .then(data => { if (data) setExecutionClusters(data.items); }).catch(() => undefined);
+    if (!canManageAdvancedExtraction) return;
     setScheduleError("");
     void schedule.load(async () => {
       const response = await fetch(`${getApiBaseUrl()}/products/schedule`, { headers: authorizedHeaders() });
@@ -1139,7 +1144,7 @@ export const HeroSection = () => {
   }), [skuInput, extractionPostals, extractionStores, extractionSellers, executionCluster]);
 
   useEffect(() => {
-    if (!followExecutionSaved || !currentUser?.id) return;
+    if (!canManageAdvancedExtraction || !followExecutionSaved || !currentUser?.id) return;
     const body = JSON.stringify(executionFilters);
     if (body === lastScheduledFilters.current) { setScheduleFilterError(""); return; }
     if (executionFilters.postal_codes.some(cep => !/^\d{5}-?\d{3}$/.test(cep))) {
@@ -1162,7 +1167,7 @@ export const HeroSection = () => {
       }).catch(() => { if (!controller.signal.aborted) setScheduleFilterError("Não foi possível sincronizar os filtros da execução."); });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [executionFilters, currentUser?.id, followExecutionSaved]);
+  }, [canManageAdvancedExtraction, executionFilters, currentUser?.id, followExecutionSaved]);
 
   const setScheduleSettings = (update: (previous: ScheduledExtractionSettings) => ScheduledExtractionSettings) => {
     const headers = authorizedHeaders({ "Content-Type": "application/json" });
@@ -1345,7 +1350,20 @@ export const HeroSection = () => {
 
   const downloadDatabase = async () => {
     setDatabaseTransferBusy(true);setExtractionError("");
-    try {await downloadExcel(`${getApiBaseUrl()}/products/database/backup`,"nevetracker-banco-completo.db",authorizedHeaders());}
+    try {
+      const url = `${getApiBaseUrl()}/products/database/backup`;
+      const response = await fetch(`${url}/ticket`, {
+        method: "POST", headers: authorizedHeaders(), signal: AbortSignal.timeout(15_000),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.ticket) throw new Error(apiErrorMessage(data, "Falha ao preparar o download."));
+      const link = document.createElement("a");
+      link.href = `${url}/download/${encodeURIComponent(data.ticket)}`;
+      link.download = "nevetracker-banco-completo.db";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
     catch(reason){setExtractionError(reason instanceof Error?reason.message:"Falha ao baixar banco.");}
     finally{setDatabaseTransferBusy(false);}
   };
@@ -1382,7 +1400,35 @@ export const HeroSection = () => {
   const canCancelActiveExtraction = Boolean(currentUser && activeExtractionJob &&
     (activeExtractionJob.owner_user_id === currentUser.id || hasFullAccess(resolvedUserRole(currentUser))));
   const currentCancelRequest = cancelRequest?.jobId === activeExtractionJob?.id ? cancelRequest : null;
+  const [pauseRequest, setPauseRequest] = useState<{ jobId: string; pending: boolean; error?: string } | null>(null);
+  const currentPauseRequest = pauseRequest?.jobId === activeExtractionJob?.id ? pauseRequest : null;
+  const canPauseActiveExtraction = Boolean(currentUser && activeExtractionJob &&
+    (activeExtractionJob.owner_user_id === currentUser.id ||
+      (activeExtractionJob.owner_user_id == null && canManageAdvancedExtraction)));
   const finishedJobId = useRef<string | null>(null);
+
+  const toggleExtractionPause = async () => {
+    const job = activeExtractionJob;
+    if (!job || !canPauseActiveExtraction || !isExtractionJobActive(job) ||
+        job.cancel_requested || currentPauseRequest?.pending || currentCancelRequest?.pending) return;
+    const { id: jobId } = job;
+    const action = job.status === "paused" ? "resume" : "pause";
+    setPauseRequest({ jobId, pending: true });
+    try {
+      const response = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${jobId}/${action}`, {
+        method: "POST", headers: authorizedHeaders(), signal: AbortSignal.timeout(8000),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.id) {
+        throw new Error(apiErrorMessage(result, "Não foi possível alterar a pausa da extração."));
+      }
+      setActiveExtractionJob(current => current?.id === jobId && isExtractionJobActive(current)
+        ? { ...result, observed_skus: result.observed_skus ?? current.observed_skus } : current);
+      setPauseRequest(null);
+    } catch (error) {
+      setPauseRequest({ jobId, pending: false, error: error instanceof Error ? error.message : "Falha ao comunicar com o backend." });
+    }
+  };
   const finishExtraction = useCallback((job: ExtractionJob) => {
     finishedJobId.current = job.id;
     setActiveExtractionJob(job);
@@ -1450,12 +1496,6 @@ export const HeroSection = () => {
         if (disposed) return;
         if (!job || (job.id === finishedJobId.current && isExtractionJobActive(job))) {
           retryTimer=window.setTimeout(()=>void restoreJob(),5000);return;
-        }
-        if (job.status === "paused" && !job.cancel_requested && job.owner_user_id === currentUser.id) {
-          const resumed = await fetch(`${getApiBaseUrl()}/products/extraction-jobs/${job.id}/resume`, { method: "POST", headers: authorizedHeaders() });
-          if (!resumed.ok) throw new Error("Não foi possível retomar a extração pausada.");
-          job = await resumed.json() as ExtractionJob;
-          if (disposed) return;
         }
         setExtractionConnectionLost(false);
         setActiveExtractionJob(job);
@@ -1581,8 +1621,8 @@ export const HeroSection = () => {
 
   useEffect(() => {
     if (!currentUser && [2, 3].includes(activeTab)) setActiveTab(0);
-    if (!hasFullAccess(resolvedUserRole(currentUser)) && ["metadata", "database", "control"].includes(extractionTab)) setExtractionTab("extract");
-  }, [currentUser?.id, currentUser?.role, activeTab, extractionTab]);
+    if (!canManageAdvancedExtraction && (extractionTab === "control" || extractionTab === "schedule")) setExtractionTab("extract");
+  }, [currentUser?.id, canManageAdvancedExtraction, activeTab, extractionTab]);
 
   const switchTab = (index: number) => {
     setSelectedAnalyticsRow(null);
@@ -1639,11 +1679,9 @@ export const HeroSection = () => {
     : adminAvatarDraft;
   const adminAvatarName = selectedAdminUser?.username || adminUsername;
   const scheduleSummary = getScheduleSummary(scheduleSettings);
-  const currentUserRole = resolvedUserRole(currentUser);
   const canUseExtractions = Boolean(currentUser && currentUserRole !== "viewer");
   const canManageIntegrations = hasFullAccess(currentUserRole);
   const canManageUsers = Boolean(currentUser && currentUserRole !== "viewer");
-  const canManageAdvancedExtraction = hasFullAccess(currentUserRole);
   const pendingPreciseSku = activeExtractionJob?.kind === "single" &&
     activeExtractionJob.mode === "precise" &&
     !isExtractionJobActive(activeExtractionJob) &&
@@ -1899,6 +1937,8 @@ export const HeroSection = () => {
                 startedAt={parseApiDateTime(activeExtractionJob.started_at || activeExtractionJob.created_at).getTime()}
                 currentUserId={currentUser?.id} canCancel={canCancelActiveExtraction} cancelPending={!!currentCancelRequest?.pending}
                 cancelError={currentCancelRequest?.error} connectionLost={extractionConnectionLost} accessBusy={accessActionBusy}
+                canPause={canPauseActiveExtraction} pausePending={!!currentPauseRequest?.pending}
+                pauseError={currentPauseRequest?.error} onTogglePause={() => void toggleExtractionPause()}
                 accessMessage={accessActionMessage} onCancel={() => void cancelActiveExtraction()}
                 onResolveAccess={(store, action) => void resolveExtractionAccess(store, action)}
               />
@@ -2031,10 +2071,6 @@ export const HeroSection = () => {
                   )}
                 </div>
                 <div className="admin-directory-actions">
-                  <button type="button" className="button-primary admin-create-button" onClick={openAdminCreate}>
-                    <UserPlus size={15} />
-                    Criar usuário
-                  </button>
                   {hasFullAccess(currentUserRole) && <>
                     <button type="button" className="icon-only-button button-secondary" aria-label="Exportar usuários" data-tooltip="Exportar usuários" disabled={transferringUsers} onClick={() => void transferUsers()}><Download size={15}/></button>
                     <button type="button" className="icon-only-button button-secondary" aria-label="Importar usuários" data-tooltip="Importar usuários" disabled={transferringUsers} onClick={() => userArchiveInput.current?.click()}><Upload size={15}/></button>
@@ -2044,6 +2080,10 @@ export const HeroSection = () => {
                       if (file && window.confirm("Importar as contas deste arquivo? Contas com o mesmo login terão seus dados e senhas atualizados.")) void transferUsers(file);
                     }} />
                   </>}
+                  <button type="button" className="button-primary admin-create-button" onClick={openAdminCreate}>
+                    <UserPlus size={15} />
+                    Criar usuário
+                  </button>
                 </div>
               </div>
 
@@ -2581,29 +2621,29 @@ export const HeroSection = () => {
                   Definições
                 </button>
               )}
-              <button
-                type="button"
-                role="tab"
-                aria-selected={extractionTab === "schedule"}
-                className={extractionTab === "schedule" ? "extraction-tab extraction-tab--active" : "extraction-tab"}
-                onClick={() => setExtractionTab("schedule")}
-              >
-                <CalendarClock size={15} />
-                Agendamento
-              </button>
-              {canManageAdvancedExtraction && <button type="button" role="tab" aria-selected={extractionTab === "metadata"} className={extractionTab === "metadata" ? "extraction-tab extraction-tab--active" : "extraction-tab"} onClick={() => { setExtractionTab("metadata"); void loadSkuStatus(); }}><ClipboardList size={15} />Cadastros</button>}
               {canManageAdvancedExtraction && (
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={extractionTab === "database"}
-                  className={extractionTab === "database" ? "extraction-tab extraction-tab--active" : "extraction-tab"}
-                  onClick={() => setExtractionTab("database")}
+                  aria-selected={extractionTab === "schedule"}
+                  className={extractionTab === "schedule" ? "extraction-tab extraction-tab--active" : "extraction-tab"}
+                  onClick={() => setExtractionTab("schedule")}
                 >
-                  <Database size={15} />
-                  Dados
+                  <CalendarClock size={15} />
+                  Agendamento
                 </button>
               )}
+              <button type="button" role="tab" aria-selected={extractionTab === "metadata"} className={extractionTab === "metadata" ? "extraction-tab extraction-tab--active" : "extraction-tab"} onClick={() => { setExtractionTab("metadata"); void loadSkuStatus(); }}><ClipboardList size={15} />Cadastros</button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={extractionTab === "database"}
+                className={extractionTab === "database" ? "extraction-tab extraction-tab--active" : "extraction-tab"}
+                onClick={() => setExtractionTab("database")}
+              >
+                <Database size={15} />
+                Dados
+              </button>
             </div>
 
             </div>
@@ -2638,14 +2678,14 @@ export const HeroSection = () => {
                   </div>
                 </form>
 
-                {followExecutionSaved && scheduleFilterError && <p role="alert" className="auth-error">{scheduleFilterError}</p>}
+                {canManageAdvancedExtraction && followExecutionSaved && scheduleFilterError && <p role="alert" className="auth-error">{scheduleFilterError}</p>}
                 {extractionError && <p className="auth-error">{extractionError}</p>}
 
 
               </div>
-            ) : extractionTab === "metadata" && canManageAdvancedExtraction ? (
-              <SkuMetadataEditor items={skuStatusItems} headers={authorizedHeaders} onSaved={() => loadSkuStatus()} footerContainer={metadataFooter} />
-            ) : extractionTab === "schedule" ? (
+            ) : extractionTab === "metadata" ? (
+              <SkuMetadataEditor items={skuStatusItems} headers={authorizedHeaders} onSaved={() => loadSkuStatus()} footerContainer={metadataFooter} readOnly={!canManageAdvancedExtraction} />
+            ) : extractionTab === "schedule" && canManageAdvancedExtraction ? (
               <div className="extraction-panel" role="tabpanel">
                 <fieldset className="schedule-card" disabled={!schedule.ready}>
                   <div className="schedule-grid">
@@ -2786,16 +2826,15 @@ export const HeroSection = () => {
                         <input ref={databaseImportRef} type="file" accept=".db,.sqlite,.sqlite3" hidden onChange={event=>void importDatabase(event)}/>
                         <button type="button" className="icon-only-button button-secondary" data-tooltip="Baixar banco" aria-label="Baixar banco" disabled={databaseTransferBusy} onClick={()=>void downloadDatabase()}>{databaseTransferBusy?<OrbitingSpheres size={15} className="animate-spin"/>:<Download size={15}/>}</button>
                         <button type="button" className="icon-only-button button-secondary" data-tooltip="Importar banco" aria-label="Importar banco" disabled={databaseTransferBusy||extractionRunning||(activeExtractionJob!==null&&isExtractionJobActive(activeExtractionJob))} onClick={()=>databaseImportRef.current?.click()}><Upload size={15}/></button>
+                        <button
+                          type="button"
+                          className="icon-only-button button-secondary sku-refresh-all" aria-label="Atualizar banco de dados" data-tooltip="Atualizar"
+                          onClick={() => void refreshAllSkus()}
+                          disabled={extractionRunning || refreshingAllSkus || (activeExtractionJob !== null && isExtractionJobActive(activeExtractionJob)) || !databaseTotal}
+                        >
+                          {refreshingAllSkus ? <OrbitingSpheres size={15} className="animate-spin" /> : <RefreshCw size={14} />}
+                        </button>
                       </>}
-                      <button
-                        type="button"
-                        className="icon-only-button button-secondary sku-refresh-all" aria-label="Atualizar banco de dados" data-tooltip="Atualizar"
-                        onClick={() => void refreshAllSkus()}
-                        disabled={extractionRunning || refreshingAllSkus || (activeExtractionJob !== null && isExtractionJobActive(activeExtractionJob)) || !databaseTotal}
-                      >
-                        {refreshingAllSkus ? <OrbitingSpheres size={15} className="animate-spin" /> : <RefreshCw size={14} />}
-
-                      </button>
                     </div>
                   </div>
                   <div className="sku-database-frame">
@@ -2821,7 +2860,7 @@ export const HeroSection = () => {
                             <span className="sku-status-row__stores">{item.store_count}</span>
                             <time>{formatDateTime(item.last_update)}</time>
                             <span className="sku-status-actions">
-                              <button
+                              {canManageAdvancedExtraction && <button
                                 type="button"
                                 className="icon-only-button table-action"
                                 onClick={() => void deleteLocalSku(item.sku)}
@@ -2832,7 +2871,7 @@ export const HeroSection = () => {
                                 {deletingSku === item.sku
                                   ? <OrbitingSpheres size={15} className="animate-spin" />
                                   : <Trash2 size={15} />}
-                              </button>
+                              </button>}
                               <button
                                 type="button"
                                 className="icon-only-button table-action"
@@ -2860,7 +2899,7 @@ export const HeroSection = () => {
                 </div>
                 {extractionError && <p className="auth-error">{extractionError}</p>}
               </div>
-            ) : (
+            ) : canManageAdvancedExtraction && extractionTab === "control" ? (
               <div className="extraction-panel" role="tabpanel">
                 <fieldset className="crawler-control" disabled={!control.ready}>
                   <dl className="crawler-execution-summary">
@@ -2886,12 +2925,6 @@ export const HeroSection = () => {
                         }))}
                       />
                     </label>
-                    {crawlerControl.default_mode === "precise" && <div className="settings-field">
-                      <span>Priorização</span>
-                      <ExtractionStoreSelect priority values={crawlerControl.priority_stores}
-                        onChange={priority_stores => setCrawlerControl(current => ({ ...current, priority_stores }))}
-                        prioritySkus={crawlerControl.priority_skus.length} onSelectSkus={() => openSkuSelector("priority")} />
-                    </div>}
                     <label className="settings-field">
                       <span>Requisições por loja</span>
                       <StyledSelect
@@ -2918,15 +2951,22 @@ export const HeroSection = () => {
                         options={control.values.map(value => ({value, label: `${value}${control.field.endsWith("_seconds") ? " segundos" : ""}`}))}
                         onChange={value => setCrawlerControl(current => ({...current, [control.field]: value}))} />
                     </label>)}
+                    {crawlerControl.default_mode === "precise" && <div className="settings-field">
+                      <span>Priorização</span>
+                      <ExtractionStoreSelect priority values={crawlerControl.priority_stores}
+                        onChange={priority_stores => setCrawlerControl(current => ({ ...current, priority_stores }))}
+                        prioritySkus={crawlerControl.priority_skus.length} onSelectSkus={() => openSkuSelector("priority")} />
+                    </div>}
                   </div>
 
                   {crawlerControl.default_mode === "precise" && <div className="crawler-toggles">
                     {[
                       ["api_with_scraping", "APIs simultâneas ao scraping"],
                       ["hardware_acceleration", "Acelerar extração precisa"],
+                      ["precise_parallel_pages", "Paralelizar descoberta de lojas e lojistas"],
                     ].map(([field, label]) => (
                       <label key={field} className="crawler-toggle-row"
-                        data-tooltip={field === "hardware_acceleration" ? "Libera Mercado Livre e Shopee à medida que cada SKU termina nas demais lojas e adapta o paralelismo ao hardware. Mantém os limites por loja." : "Complementa preço e estoque na MG Parts e agiliza consultas repetidas ao catálogo da Midea."}>
+                        data-tooltip={field === "precise_parallel_pages" ? "Consulta páginas independentes de lojistas em paralelo e inclui mais lojas por rodada, respeitando os limites de requisições." : field === "hardware_acceleration" ? "Libera Mercado Livre e Shopee à medida que cada SKU termina nas demais lojas e adapta o paralelismo ao hardware. Mantém os limites por loja." : "Complementa preço e estoque na MG Parts e agiliza consultas repetidas ao catálogo da Midea."}>
                         <span>{label}</span>
                         <span className="schedule-toggle">
                           <input
@@ -2948,7 +2988,7 @@ export const HeroSection = () => {
                 </fieldset>
                 {extractionError && <p className="auth-error">{extractionError}</p>}
               </div>
-            )}
+            ) : null}
             </div>
 
             {extractionTab === "metadata" && canManageAdvancedExtraction && <div ref={setMetadataFooter} className="modal-action-footer extraction-action-footer sku-metadata-footer" />}
